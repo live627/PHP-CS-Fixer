@@ -576,8 +576,10 @@ final class TokensTest extends TestCase
         $ampersand = new Token([FCT::T_AMPERSAND_FOLLOWED_BY_VAR_OR_VARARG, '&']);
         $tokens = Tokens::fromArray([new Token('&'), $ampersand]);
         self::assertSame(1, $tokens->countTokenKind('&'));
+        self::assertNull($token[0]->getId());
 
         $tokens[0] = $ampersand;
+        self::assertNotNull($token[0]->getId());
         self::assertSame(0, $tokens->countTokenKind('&'));
     }
 
