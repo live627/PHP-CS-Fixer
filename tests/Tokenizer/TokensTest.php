@@ -14,13 +14,14 @@ declare(strict_types=1);
 
 namespace PhpCsFixer\Tests\Tokenizer;
 
+use PhpCsFixer\Tests\Test\Assert\AssertTokensTrait;
 use PhpCsFixer\Tests\TestCase;
+use PhpCsFixer\Tokenizer\Analyzer\Analysis\NamespaceAnalysis;
 use PhpCsFixer\Tokenizer\CT;
-use PhpCsFixer\Tokenizer\FCT;
 use PhpCsFixer\Tokenizer\Token;
+use PhpCsFixer\Tokenizer\Tokens;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
-use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RequiresPhp;
 
 /**
@@ -30,717 +31,2099 @@ use PHPUnit\Framework\Attributes\RequiresPhp;
  *
  * @internal
  *
- * @covers \PhpCsFixer\Tokenizer\Token
+ * @covers \PhpCsFixer\Tokenizer\Tokens
  *
  * @no-named-arguments Parameter names are not covered by the backward compatibility promise.
  */
-#[CoversClass(Token::class)]
-final class TokenTest extends TestCase
+#[CoversClass(Tokens::class)]
+final class TokensTest extends TestCase
 {
-    /**
-     * @param mixed $input
-     *
-     * @dataProvider provideConstructorValidationCases
-     */
-    #[DataProvider('provideConstructorValidationCases')]
-    public function testConstructorValidation($input): void
+    use AssertTokensTrait;
+
+    public function testReadFromCacheAfterClearing(): void
     {
+        $code = '<?php echo 1;';
+        $tokens = Tokens::fromCode($code);
+
+        $countBefore = $tokens->count();
+
+        for ($i = 0; $i < $countBefore; ++$i) {
+            $tokens->clearAt($i);
+        }
+
+        $tokens = Tokens::fromCode($code);
+
+        self::assertCount($countBefore, $tokens);
+    }
+
+    /**
+     * @param null|array<int, Token>                          $expected
+     * @param non-empty-list<_PhpTokenPrototypePartial|Token> $sequence
+     * @param bool|list<bool>                                 $caseSensitive
+     *
+     * @dataProvider provideFindSequenceCases
+     */
+    #[DataProvider('provideFindSequenceCases')]
+    public function testFindSequence(
+        string $source,
+        ?array $expected,
+        array $sequence,
+        int $start = 0,
+        ?int $end = null,
+        $caseSensitive = true
+    ): void {
+        $tokens = Tokens::fromCode($source);
+
+        self::assertEqualsTokensArray(
+            $expected,
+            $tokens->findSequence(
+                $sequence,
+                $start,
+                $end,
+                $caseSensitive,
+            ),
+        );
+    }
+
+    /**
+     * @return iterable<int, array{0: string, 1: null|array<int, Token>, 2: list<_PhpTokenPrototypePartial|Token>, 3?: int, 4?: int, 5?: array<int, bool>|bool}>
+     */
+    public static function provideFindSequenceCases(): iterable
+    {
+        yield [
+            '<?php $x = 1;',
+            null,
+            [
+                new Token(';'),
+            ],
+            7,
+        ];
+
+        yield [
+            '<?php $x = 2;',
+            null,
+            [
+                [\T_OPEN_TAG],
+                [\T_VARIABLE, '$y'],
+            ],
+        ];
+
+        yield [
+            '<?php $x = 3;',
+            [
+                0 => new Token([\T_OPEN_TAG, '<?php ']),
+                1 => new Token([\T_VARIABLE, '$x']),
+            ],
+            [
+                [\T_OPEN_TAG],
+                [\T_VARIABLE, '$x'],
+            ],
+        ];
+
+        yield [
+            '<?php $x = 4;',
+            [
+                3 => new Token('='),
+                5 => new Token([\T_LNUMBER, '4']),
+                6 => new Token(';'),
+            ],
+            [
+                '=',
+                [\T_LNUMBER, '4'],
+                ';',
+            ],
+        ];
+
+        yield [
+            '<?php $x = 5;',
+            [
+                0 => new Token([\T_OPEN_TAG, '<?php ']),
+                1 => new Token([\T_VARIABLE, '$x']),
+            ],
+            [
+                [\T_OPEN_TAG],
+                [\T_VARIABLE, '$x'],
+            ],
+            0,
+        ];
+
+        yield [
+            '<?php $x = 6;',
+            null,
+            [
+                [\T_OPEN_TAG],
+                [\T_VARIABLE, '$x'],
+            ],
+            1,
+        ];
+
+        yield [
+            '<?php $x = 7;',
+            [
+                3 => new Token('='),
+                5 => new Token([\T_LNUMBER, '7']),
+                6 => new Token(';'),
+            ],
+            [
+                '=',
+                [\T_LNUMBER, '7'],
+                ';',
+            ],
+            3,
+            6,
+        ];
+
+        yield [
+            '<?php $x = 8;',
+            null,
+            [
+                '=',
+                [\T_LNUMBER, '8'],
+                ';',
+            ],
+            4,
+            6,
+        ];
+
+        yield [
+            '<?php $x = 9;',
+            null,
+            [
+                '=',
+                [\T_LNUMBER, '9'],
+                ';',
+            ],
+            3,
+            5,
+        ];
+
+        yield [
+            '<?php $x = 10;',
+            [
+                0 => new Token([\T_OPEN_TAG, '<?php ']),
+                1 => new Token([\T_VARIABLE, '$x']),
+            ],
+            [
+                [\T_OPEN_TAG],
+                [\T_VARIABLE, '$x'],
+            ],
+            0,
+            1,
+            true,
+        ];
+
+        yield [
+            '<?php $x = 11;',
+            null,
+            [
+                [\T_OPEN_TAG],
+                [\T_VARIABLE, '$X'],
+            ],
+            0,
+            1,
+            true,
+        ];
+
+        yield [
+            '<?php $x = 12;',
+            null,
+            [
+                [\T_OPEN_TAG],
+                [\T_VARIABLE, '$X'],
+            ],
+            0,
+            1,
+            [1 => true],
+        ];
+
+        yield [
+            '<?php $x = 13;',
+            [
+                0 => new Token([\T_OPEN_TAG, '<?php ']),
+                1 => new Token([\T_VARIABLE, '$x']),
+            ],
+            [
+                [\T_OPEN_TAG],
+                [\T_VARIABLE, '$X'],
+            ],
+            0,
+            1,
+            false,
+        ];
+
+        yield [
+            '<?php $x = 14;',
+            [
+                0 => new Token([\T_OPEN_TAG, '<?php ']),
+                1 => new Token([\T_VARIABLE, '$x']),
+            ],
+            [
+                [\T_OPEN_TAG],
+                [\T_VARIABLE, '$X'],
+            ],
+            0,
+            1,
+            [1 => false],
+        ];
+
+        yield [
+            '<?php $x = 15;',
+            [
+                0 => new Token([\T_OPEN_TAG, '<?php ']),
+                1 => new Token([\T_VARIABLE, '$x']),
+            ],
+            [
+                [\T_OPEN_TAG],
+                [\T_VARIABLE, '$X'],
+            ],
+            0,
+            1,
+            [1 => false],
+        ];
+
+        yield [
+            '<?php $x = 16;',
+            null,
+            [
+                [\T_OPEN_TAG],
+                [\T_VARIABLE, '$X'],
+            ],
+            0,
+            1,
+            [2 => false],
+        ];
+
+        yield [
+            '<?php $x = 17;',
+            null,
+            [
+                [\T_VARIABLE, '$X'],
+                '=',
+            ],
+            0,
+            10,
+        ];
+    }
+
+    public function testFindSequenceWithEmptyInputException(): void
+    {
+        $tokens = Tokens::fromCode('<?php $x = 1;');
+
         $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('Invalid sequence.');
 
-        new Token($input);
+        $tokens->findSequence([]); // @phpstan-ignore-line argument.type Explicitly test input valid for PHP typing system but against PHPStan
     }
 
     /**
-     * @return iterable<int, array{mixed}>
-     */
-    public static function provideConstructorValidationCases(): iterable
-    {
-        yield [null];
-
-        yield [123];
-
-        yield [new \stdClass()];
-
-        yield [['asd', 'asd']];
-
-        yield [[null, 'asd']];
-
-        yield [[new \stdClass(), 'asd']];
-
-        yield [[\T_WHITESPACE, null]];
-
-        yield [[\T_WHITESPACE, 123]];
-
-        yield [[\T_WHITESPACE, '']];
-
-        yield [[\T_WHITESPACE, new \stdClass()]];
-    }
-
-    public function testGetPrototype(): void
-    {
-        self::assertSame('(', self::getBraceToken()->getPrototype());
-        self::assertSame([\T_FOREACH, 'foreach'], self::getForeachToken()->getPrototype());
-    }
-
-    public function testIsArray(): void
-    {
-        self::assertFalse(self::getBraceToken()->isArray());
-        self::assertTrue(self::getForeachToken()->isArray());
-    }
-
-    /**
-     * @dataProvider provideIsCastCases
-     */
-    #[DataProvider('provideIsCastCases')]
-    public function testIsCast(Token $token, bool $isCast): void
-    {
-        self::assertSame($isCast, $token->isCast());
-    }
-
-    /**
-     * @return iterable<int, array{Token, bool}>
-     */
-    public static function provideIsCastCases(): iterable
-    {
-        yield [self::getBraceToken(), false];
-
-        yield [self::getForeachToken(), false];
-
-        yield [new Token([\T_ARRAY_CAST, '(array)', 1]), true];
-
-        yield [new Token([\T_BOOL_CAST, '(bool)', 1]), true];
-
-        yield [new Token([\T_DOUBLE_CAST, '(double)', 1]), true];
-
-        yield [new Token([\T_INT_CAST, '(int)', 1]), true];
-
-        yield [new Token([\T_OBJECT_CAST, '(object)', 1]), true];
-
-        yield [new Token([\T_STRING_CAST, '(string)', 1]), true];
-
-        yield [new Token([\T_UNSET_CAST, '(unset)', 1]), true];
-    }
-
-    /**
-     * @dataProvider provideIsClassyCases
-     */
-    #[DataProvider('provideIsClassyCases')]
-    public function testIsClassy(Token $token, bool $isClassy): void
-    {
-        self::assertSame($isClassy, $token->isClassy());
-    }
-
-    /**
-     * @return iterable<int, array{Token, bool}>
-     */
-    public static function provideIsClassyCases(): iterable
-    {
-        yield [self::getBraceToken(), false];
-
-        yield [self::getForeachToken(), false];
-
-        yield [new Token([\T_CLASS, 'class', 1]), true];
-
-        yield [new Token([\T_INTERFACE, 'interface', 1]), true];
-
-        yield [new Token([\T_TRAIT, 'trait', 1]), true];
-    }
-
-    /**
-     * @requires PHP >= 8.1.0
-     */
-    #[RequiresPhp('>= 8.1.0')]
-    public function testEnumIsClassy(): void
-    {
-        $enumToken = new Token([\T_ENUM, 'enum', 1]);
-
-        self::assertTrue($enumToken->isClassy());
-    }
-
-    /**
-     * @dataProvider provideIsCommentCases
-     */
-    #[DataProvider('provideIsCommentCases')]
-    public function testIsComment(Token $token, bool $isComment): void
-    {
-        self::assertSame($isComment, $token->isComment());
-    }
-
-    /**
-     * @return iterable<int, array{Token, bool}>
-     */
-    public static function provideIsCommentCases(): iterable
-    {
-        yield [self::getBraceToken(), false];
-
-        yield [self::getForeachToken(), false];
-
-        yield [new Token([\T_COMMENT, '/* comment */', 1]), true];
-
-        yield [new Token([\T_DOC_COMMENT, '/** docs */', 1]), true];
-    }
-
-    /**
-     * @dataProvider provideIsComment81Cases
+     * @param non-empty-list<_PhpTokenPrototypePartial|Token> $sequence sequence of token prototypes
      *
-     * @requires PHP >= 8.0.0
+     * @dataProvider provideFindSequenceExceptionCases
      */
-    #[DataProvider('provideIsComment81Cases')]
-    #[RequiresPhp('>= 8.0.0')]
-    public function testIsComment81(Token $token, bool $isComment): void
+    #[DataProvider('provideFindSequenceExceptionCases')]
+    public function testFindSequenceException(string $message, array $sequence): void
     {
-        self::assertSame($isComment, $token->isComment());
+        $tokens = Tokens::fromCode('<?php $x = 1;');
+
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage($message);
+
+        $tokens->findSequence($sequence);
     }
 
     /**
-     * @return iterable<int, array{Token, bool}>
+     * @return iterable<int, array{string, list<mixed>}>
      */
-    public static function provideIsComment81Cases(): iterable
+    public static function provideFindSequenceExceptionCases(): iterable
     {
-        yield [new Token([FCT::T_ATTRIBUTE, '#[', 1]), false];
+        $emptyToken = new Token('');
+
+        yield [
+            'Non-meaningful token at position: "0".',
+            [[\T_WHITESPACE, '   ']],
+        ];
+
+        yield [
+            'Non-meaningful token at position: "1".',
+            ['{', [\T_COMMENT, '// Foo'], '}'],
+        ];
+
+        yield [
+            'Non-meaningful (empty) token at position: "2".',
+            ['{', '!', $emptyToken, '}'],
+        ];
+    }
+
+    public function testClearRange(): void
+    {
+        $source = <<<'PHP'
+            <?php
+            class FooBar
+            {
+                public function foo()
+                {
+                    return 'bar';
+                }
+
+                public function bar()
+                {
+                    return 'foo';
+                }
+            }
+            PHP;
+
+        $tokens = Tokens::fromCode($source);
+
+        // @phpstan-ignore-next-line offsetAccess.notFound
+        [$fooIndex, $barIndex] = array_keys($tokens->findGivenKind(\T_PUBLIC));
+
+        $tokens->clearRange($fooIndex, $barIndex - 1);
+
+        $newPublicIndexes = array_keys($tokens->findGivenKind(\T_PUBLIC));
+        self::assertSame($barIndex, reset($newPublicIndexes));
+
+        for ($i = $fooIndex; $i < $barIndex; ++$i) {
+            self::assertTrue($tokens[$i]->isWhitespace());
+        }
     }
 
     /**
-     * @dataProvider provideIsObjectOperatorCases
+     * @dataProvider provideMonolithicPhpDetectionCases
      */
-    #[DataProvider('provideIsObjectOperatorCases')]
-    public function testIsObjectOperator(Token $token, bool $isObjectOperator): void
+    #[DataProvider('provideMonolithicPhpDetectionCases')]
+    public function testMonolithicPhpDetection(bool $isMonolithic, string $source): void
     {
-        self::assertSame($isObjectOperator, $token->isObjectOperator());
+        $tokens = Tokens::fromCode($source);
+        self::assertSame($isMonolithic, $tokens->isMonolithicPhp());
     }
 
     /**
-     * @return iterable<int, array{Token, bool}>
+     * @return iterable<int, array{bool, string}>
      */
-    public static function provideIsObjectOperatorCases(): iterable
+    public static function provideMonolithicPhpDetectionCases(): iterable
     {
-        yield [self::getBraceToken(), false];
+        yield [true, "<?php\n"];
 
-        yield [self::getForeachToken(), false];
+        yield [true, "<?php\n?>"];
 
-        yield [new Token([\T_COMMENT, '/* comment */']), false];
+        yield [false, "#!\n<?php\n"];
 
-        yield [new Token([\T_DOUBLE_COLON, '::']), false];
+        yield [false, "#!/usr/bin/bash\ncat <?php\n"];
 
-        yield [new Token([\T_OBJECT_OPERATOR, '->']), true];
+        yield [false, "#!/usr/bin/env bash\ncat <?php\n"];
+
+        yield [true, "#!/usr/bin/php\n<?php\n"];
+
+        yield [true, "#!/usr/bin/php7.4-cli\n<?php\n"];
+
+        yield [false, "#!/usr/bin/php\n\n<?php\n"]; // empty line after shebang would be printed to console before PHP executes
+
+        yield [true, "#!/usr/bin/php8\n<?php\n"];
+
+        yield [true, "#!/usr/bin/env php\n<?php\n"];
+
+        yield [true, "#!/usr/bin/env php7.4\n<?php\n"];
+
+        yield [true, "#!/usr/bin/env php7.4-cli\n<?php\n"];
+
+        yield [false, "#!/usr/bin/env this-is\ntoo-much\n<?php\n"];
+
+        yield [false, "#!/usr/bin/php\nFoo bar<?php\n"];
+
+        yield [false, "#!/usr/bin/env php -n \nFoo bar\n<?php\n"];
+
+        yield [false, ''];
+
+        yield [false, ' '];
+
+        yield [false, " <?php\n"];
+
+        yield [false, "<?php\n?> "];
+
+        yield [false, "<?php\n?><?php\n"];
+
+        yield [false, 'Hello<?php echo "World!"; ?>'];
+
+        yield [false, '<?php echo "Hello"; ?> World!'];
+
+        // short open tag
+        yield [(bool) \ini_get('short_open_tag'), "<?\n"];
+
+        yield [(bool) \ini_get('short_open_tag'), "<?\n?>"];
+
+        yield [false, " <?\n"];
+
+        yield [false, "<?\n?> "];
+
+        yield [false, "<?\n?><?\n"];
+
+        yield [false, "<?\n?><?php\n"];
+
+        yield [false, "<?\n?><?=' ';\n"];
+
+        yield [false, "<?php\n?><?\n"];
+
+        yield [false, "<?=' '\n?><?\n"];
+
+        // short open tag echo
+        yield [true, "<?=' ';\n"];
+
+        yield [true, "<?=' '?>"];
+
+        yield [false, " <?=' ';\n"];
+
+        yield [false, "<?=' '?> "];
+
+        yield [false, "<?php\n?><?=' ';\n"];
+
+        yield [false, "<?=' '\n?><?php\n"];
+
+        yield [false, "<?=' '\n?><?=' ';\n"];
+    }
+
+    public function testTokenKindsFound(): void
+    {
+        $code = <<<'EOF'
+            <?php
+
+            class Foo
+            {
+                public $foo;
+            }
+
+            if (!function_exists('bar')) {
+                function bar()
+                {
+                    return 'bar';
+                }
+            }
+            EOF;
+
+        $tokens = Tokens::fromCode($code);
+
+        self::assertTrue($tokens->isTokenKindFound(\T_CLASS));
+        self::assertTrue($tokens->isTokenKindFound(\T_RETURN));
+        self::assertFalse($tokens->isTokenKindFound(\T_INTERFACE));
+        self::assertFalse($tokens->isTokenKindFound(\T_ARRAY));
+
+        self::assertTrue($tokens->isAllTokenKindsFound([\T_CLASS, \T_RETURN]));
+        self::assertFalse($tokens->isAllTokenKindsFound([\T_CLASS, \T_INTERFACE]));
+
+        self::assertTrue($tokens->isAnyTokenKindsFound([\T_CLASS, \T_RETURN]));
+        self::assertTrue($tokens->isAnyTokenKindsFound([\T_CLASS, \T_INTERFACE]));
+        self::assertFalse($tokens->isAnyTokenKindsFound([\T_INTERFACE, \T_ARRAY]));
+    }
+
+    public function testFindGivenKind(): void
+    {
+        $source = <<<'PHP'
+            <?php
+            class FooBar
+            {
+                public function foo()
+                {
+                    return 'bar';
+                }
+
+                public function bar()
+                {
+                    return 'foo';
+                }
+            }
+            PHP;
+        $tokens = Tokens::fromCode($source);
+
+        $found = $tokens->findGivenKind(\T_CLASS);
+        self::assertCount(1, $found);
+        self::assertArrayHasKey(1, $found);
+        self::assertSame(\T_CLASS, $found[1]->getId());
+
+        $found = $tokens->findGivenKind([\T_CLASS, \T_FUNCTION]);
+        self::assertCount(2, $found);
+        self::assertArrayHasKey(\T_CLASS, $found);
+        self::assertIsArray($found[\T_CLASS]);
+        self::assertCount(1, $found[\T_CLASS]);
+        self::assertArrayHasKey(1, $found[\T_CLASS]);
+        self::assertSame(\T_CLASS, $found[\T_CLASS][1]->getId());
+
+        self::assertArrayHasKey(\T_FUNCTION, $found);
+        self::assertIsArray($found[\T_FUNCTION]);
+        self::assertCount(2, $found[\T_FUNCTION]);
+        self::assertArrayHasKey(9, $found[\T_FUNCTION]);
+        self::assertSame(\T_FUNCTION, $found[\T_FUNCTION][9]->getId());
+        self::assertArrayHasKey(26, $found[\T_FUNCTION]);
+        self::assertSame(\T_FUNCTION, $found[\T_FUNCTION][26]->getId());
+
+        // test offset and limits of the search
+        $found = $tokens->findGivenKind([\T_CLASS, \T_FUNCTION], 10);
+        self::assertArrayHasKey(\T_CLASS, $found);
+        self::assertCount(0, $found[\T_CLASS]);
+        self::assertArrayHasKey(\T_FUNCTION, $found);
+        self::assertCount(1, $found[\T_FUNCTION]);
+        self::assertArrayHasKey(26, $found[\T_FUNCTION]);
+
+        $found = $tokens->findGivenKind([\T_CLASS, \T_FUNCTION], 2, 10);
+        self::assertArrayHasKey(\T_CLASS, $found);
+        self::assertCount(0, $found[\T_CLASS]);
+        self::assertArrayHasKey(\T_FUNCTION, $found);
+        self::assertCount(1, $found[\T_FUNCTION]);
+        self::assertArrayHasKey(9, $found[\T_FUNCTION]);
     }
 
     /**
-     * @dataProvider provideIsObjectOperator80Cases
+     * @param list<int>   $indexes  to clear
+     * @param list<Token> $expected tokens
      *
-     * @requires PHP >= 8.0.0
+     * @dataProvider provideClearTokenAndMergeSurroundingWhitespaceCases
      */
-    #[DataProvider('provideIsObjectOperator80Cases')]
-    #[RequiresPhp('>= 8.0.0')]
-    public function testIsObjectOperator80(Token $token, bool $isObjectOperator): void
+    #[DataProvider('provideClearTokenAndMergeSurroundingWhitespaceCases')]
+    public function testClearTokenAndMergeSurroundingWhitespace(string $source, array $indexes, array $expected): void
     {
-        self::assertSame($isObjectOperator, $token->isObjectOperator());
+        $this->doTestClearTokens($source, $indexes, $expected);
+        if (\count($indexes) > 1) {
+            $this->doTestClearTokens($source, array_reverse($indexes), $expected);
+        }
+    }
+
+    /**
+     * @return iterable<int, array{string, list<int>, list<Token>}>
+     */
+    public static function provideClearTokenAndMergeSurroundingWhitespaceCases(): iterable
+    {
+        $clearToken = new Token('');
+
+        yield [
+            '<?php if($a){}else{}',
+            [7, 8, 9],
+            [
+                new Token([\T_OPEN_TAG, '<?php ']),
+                new Token([\T_IF, 'if']),
+                new Token('('),
+                new Token([\T_VARIABLE, '$a']),
+                new Token(')'),
+                new Token('{'),
+                new Token('}'),
+                $clearToken,
+                $clearToken,
+                $clearToken,
+            ],
+        ];
+
+        yield [
+            '<?php $a;/**/;',
+            [2],
+            [
+                // <?php $a /**/;
+                new Token([\T_OPEN_TAG, '<?php ']),
+                new Token([\T_VARIABLE, '$a']),
+                $clearToken,
+                new Token([\T_COMMENT, '/**/']),
+                new Token(';'),
+            ],
+        ];
+
+        yield [
+            '<?php ; ; ;',
+            [3],
+            [
+                // <?php ;  ;
+                new Token([\T_OPEN_TAG, '<?php ']),
+                new Token(';'),
+                new Token([\T_WHITESPACE, '  ']),
+                $clearToken,
+                $clearToken,
+                new Token(';'),
+            ],
+        ];
+
+        yield [
+            '<?php ; ; ;',
+            [1, 5],
+            [
+                // <?php  ;
+                new Token([\T_OPEN_TAG, '<?php ']),
+                new Token([\T_WHITESPACE, ' ']),
+                $clearToken,
+                new Token(';'),
+                new Token([\T_WHITESPACE, ' ']),
+                $clearToken,
+            ],
+        ];
+
+        yield [
+            '<?php ; ; ;',
+            [1, 3],
+            [
+                // <?php   ;
+                new Token([\T_OPEN_TAG, '<?php ']),
+                new Token([\T_WHITESPACE, '  ']),
+                $clearToken,
+                $clearToken,
+                $clearToken,
+                new Token(';'),
+            ],
+        ];
+
+        yield [
+            '<?php ; ; ;',
+            [1],
+            [
+                // <?php  ; ;
+                new Token([\T_OPEN_TAG, '<?php ']),
+                new Token([\T_WHITESPACE, ' ']),
+                $clearToken,
+                new Token(';'),
+                new Token([\T_WHITESPACE, ' ']),
+                new Token(';'),
+            ],
+        ];
+    }
+
+    /**
+     * @param -1|1                                  $direction
+     * @param list<_PhpTokenPrototypePartial|Token> $findTokens
+     *
+     * @dataProvider provideTokenOfKindSiblingCases
+     */
+    #[DataProvider('provideTokenOfKindSiblingCases')]
+    public function testTokenOfKindSibling(
+        ?int $expectedIndex,
+        int $direction,
+        int $index,
+        array $findTokens,
+        bool $caseSensitive = true
+    ): void {
+        $source = '<?php
+                $a = function ($b) {
+                    return $b;
+                };
+
+                echo $a(1);
+                // test
+                return 123;';
+
+        Tokens::clearCache();
+        $tokens = Tokens::fromCode($source);
+        if (1 === $direction) {
+            self::assertSame($expectedIndex, $tokens->getNextTokenOfKind($index, $findTokens, $caseSensitive));
+        } else {
+            self::assertSame($expectedIndex, $tokens->getPrevTokenOfKind($index, $findTokens, $caseSensitive));
+        }
+
+        self::assertSame($expectedIndex, $tokens->getTokenOfKindSibling($index, $direction, $findTokens, $caseSensitive));
+    }
+
+    /**
+     * @return iterable<int, array{null|int, int, int, list<_PhpTokenPrototypePartial|Token>}>
+     */
+    public static function provideTokenOfKindSiblingCases(): iterable
+    {
+        // find next cases
+        yield [
+            35, 1, 34, [';'],
+        ];
+
+        yield [
+            14, 1, 0, [[\T_RETURN]],
+        ];
+
+        yield [
+            32, 1, 14, [[\T_RETURN]],
+        ];
+
+        yield [
+            6, 1, 0, [[\T_RETURN], [\T_FUNCTION]],
+        ];
+
+        // find previous cases
+        yield [
+            14, -1, 32, [[\T_RETURN], [\T_FUNCTION]],
+        ];
+
+        yield [
+            6, -1, 7, [[\T_FUNCTION]],
+        ];
+
+        yield [
+            null, -1, 6, [[\T_FUNCTION]],
+        ];
+    }
+
+    /**
+     * @dataProvider provideFindBlockEndCases
+     *
+     * @param Tokens::BLOCK_TYPE_* $type
+     */
+    #[DataProvider('provideFindBlockEndCases')]
+    public function testFindBlockEnd(int $expectedIndex, string $source, int $type, int $searchIndex): void
+    {
+        self::assertFindBlockEnd($expectedIndex, $source, $type, $searchIndex);
+    }
+
+    /**
+     * @return iterable<int, array{int, string, int, int}>
+     */
+    public static function provideFindBlockEndCases(): iterable
+    {
+        yield [4, '<?php ${$bar};', Tokens::BLOCK_TYPE_DYNAMIC_VAR_BRACE, 2];
+
+        yield [4, '<?php test(1);', Tokens::BLOCK_TYPE_PARENTHESIS, 2];
+
+        yield [4, '<?php $a[1];', Tokens::BLOCK_TYPE_INDEX_BRACKET, 2];
+
+        yield [6, '<?php [1, "foo"];', Tokens::BLOCK_TYPE_ARRAY_BRACKET, 1];
+
+        yield [5, '<?php $foo->{$bar};', Tokens::BLOCK_TYPE_DYNAMIC_PROP_BRACE, 3];
+
+        yield [4, '<?php list($a) = $b;', Tokens::BLOCK_TYPE_PARENTHESIS, 2];
+
+        yield [6, '<?php if($a){}?>', Tokens::BLOCK_TYPE_BRACE, 5];
+
+        yield [11, '<?php $foo = (new Foo());', Tokens::BLOCK_TYPE_CLASS_INSTANTIATION_PARENTHESIS, 5];
+
+        yield [10, '<?php $object->{"set_{$name}"}(42);', Tokens::BLOCK_TYPE_DYNAMIC_PROP_BRACE, 3];
+
+        yield [19, '<?php $foo = (new class () implements Foo {});', Tokens::BLOCK_TYPE_CLASS_INSTANTIATION_PARENTHESIS, 5];
+
+        yield [10, '<?php use a\{ClassA, ClassB};', Tokens::BLOCK_TYPE_GROUP_IMPORT_BRACE, 5];
+
+        yield [3, '<?php [$a] = $array;', Tokens::BLOCK_TYPE_DESTRUCTURING_BRACKET, 1];
+
+        yield [8, '<?php "start__${array[key]}__end";', Tokens::BLOCK_TYPE_COMPLEX_STRING_VARIABLE, 3];
+    }
+
+    /**
+     * @requires PHP >= 8.0.0
+     *
+     * @dataProvider provideFindBlockEnd80Cases
+     *
+     * @param Tokens::BLOCK_TYPE_* $type
+     */
+    #[RequiresPhp('>= 8.0.0')]
+    #[DataProvider('provideFindBlockEnd80Cases')]
+    public function testFindBlockEnd80(int $expectedIndex, string $source, int $type, int $searchIndex): void
+    {
+        self::assertFindBlockEnd($expectedIndex, $source, $type, $searchIndex);
+    }
+
+    /**
+     * @return iterable<int, array{int, string, int, int}>
+     */
+    public static function provideFindBlockEnd80Cases(): iterable
+    {
+        yield [
+            9,
+            '<?php class Foo {
+                    #[Required]
+                    public $bar;
+                }',
+            Tokens::BLOCK_TYPE_ATTRIBUTE,
+            7,
+        ];
+    }
+
+    /**
+     * @requires PHP >= 8.2.0
+     *
+     * @dataProvider provideFindBlockEnd82Cases
+     *
+     * @param Tokens::BLOCK_TYPE_* $type
+     */
+    #[RequiresPhp('>= 8.2.0')]
+    #[DataProvider('provideFindBlockEnd82Cases')]
+    public function testFindBlockEnd82(int $expectedIndex, string $source, int $type, int $searchIndex): void
+    {
+        self::assertFindBlockEnd($expectedIndex, $source, $type, $searchIndex);
+    }
+
+    /**
+     * @return iterable<int, array{int, string, int, int}>
+     */
+    public static function provideFindBlockEnd82Cases(): iterable
+    {
+        yield [
+            11,
+            '<?php function foo(A|(B&C) $x) {}',
+            Tokens::BLOCK_TYPE_DISJUNCTIVE_NORMAL_FORM_TYPE_PARENTHESIS,
+            7,
+        ];
+
+        yield [
+            11,
+            '<?php function foo((A&B&C)|D $x) {}',
+            Tokens::BLOCK_TYPE_DISJUNCTIVE_NORMAL_FORM_TYPE_PARENTHESIS,
+            5,
+        ];
+        foreach ([7 => 11, 19 => 23, 27 => 35] as $openIndex => $closeIndex) {
+            yield [
+                $closeIndex,
+                '<?php function foo(A|(B&C)|D $x): (A&B)|bool|(C&D&E&F) {}',
+                Tokens::BLOCK_TYPE_DISJUNCTIVE_NORMAL_FORM_TYPE_PARENTHESIS,
+                $openIndex,
+            ];
+        }
+    }
+
+    /**
+     * @requires PHP >= 8.3.0
+     *
+     * @dataProvider provideFindBlockEnd83Cases
+     *
+     * @param Tokens::BLOCK_TYPE_* $type
+     */
+    #[RequiresPhp('>= 8.3.0')]
+    #[DataProvider('provideFindBlockEnd83Cases')]
+    public function testFindBlockEnd83(int $expectedIndex, string $source, int $type, int $searchIndex): void
+    {
+        self::assertFindBlockEnd($expectedIndex, $source, $type, $searchIndex);
+    }
+
+    /**
+     * @return iterable<string, array{int, string, int, int}>
+     */
+    public static function provideFindBlockEnd83Cases(): iterable
+    {
+        yield 'simple dynamic class constant fetch' => [
+            7,
+            '<?php echo Foo::{$bar};',
+            Tokens::BLOCK_TYPE_DYNAMIC_CLASS_CONSTANT_FETCH_BRACE,
+            5,
+        ];
+
+        foreach ([[5, 7], [9, 11]] as $startEnd) {
+            yield 'chained dynamic class constant fetch: '.$startEnd[0] => [
+                $startEnd[1],
+                "<?php echo Foo::{'BAR'}::{'BLA'}::{static_method}(1,2) ?>",
+                Tokens::BLOCK_TYPE_DYNAMIC_CLASS_CONSTANT_FETCH_BRACE,
+                $startEnd[0],
+            ];
+        }
+    }
+
+    /**
+     * @param Tokens::BLOCK_TYPE_* $type
+     *
+     * @dataProvider provideFindBlockEndPre84Cases
+     *
+     * @requires PHP < 8.4.0
+     */
+    #[DataProvider('provideFindBlockEndPre84Cases')]
+    #[RequiresPhp('< 8.4.0')]
+    public function testFindBlockEndPre84(int $expectedIndex, string $source, int $type, int $searchIndex): void
+    {
+        self::assertFindBlockEnd($expectedIndex, $source, $type, $searchIndex);
+    }
+
+    /**
+     * @return iterable<int, array{int, string, int, int}>
+     */
+    public static function provideFindBlockEndPre84Cases(): iterable
+    {
+        yield [4, '<?php $a{1};', Tokens::BLOCK_TYPE_INDEX_BRACE, 2];
+    }
+
+    public function testFindBlockEndInvalidType(): void
+    {
+        Tokens::clearCache();
+        $tokens = Tokens::fromCode('<?php ');
+
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessageMatches('/^Invalid param type: "-1"\.$/');
+
+        // @phpstan-ignore-next-line
+        $tokens->findBlockEnd(-1, 0);
+    }
+
+    public function testFindBlockEndInvalidStart(): void
+    {
+        Tokens::clearCache();
+        $tokens = Tokens::fromCode('<?php ');
+
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessageMatches('/^Invalid param \$startIndex - not a proper block "start"\.$/');
+
+        $tokens->findBlockEnd(Tokens::BLOCK_TYPE_DYNAMIC_VAR_BRACE, 0);
+    }
+
+    public function testFindBlockEndCalledMultipleTimes(): void
+    {
+        Tokens::clearCache();
+        $tokens = Tokens::fromCode('<?php foo(1, 2);');
+
+        self::assertSame(7, $tokens->findBlockEnd(Tokens::BLOCK_TYPE_PARENTHESIS, 2));
+
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessageMatches('/^Invalid param \$startIndex - not a proper block "start"\.$/');
+
+        $tokens->findBlockEnd(Tokens::BLOCK_TYPE_PARENTHESIS, 7);
+    }
+
+    public function testFindBlockStartEdgeCalledMultipleTimes(): void
+    {
+        Tokens::clearCache();
+        $tokens = Tokens::fromCode('<?php foo(1, 2);');
+
+        self::assertSame(2, $tokens->findBlockStart(Tokens::BLOCK_TYPE_PARENTHESIS, 7));
+
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessageMatches('/^Invalid param \$startIndex - not a proper block "end"\.$/');
+
+        $tokens->findBlockStart(Tokens::BLOCK_TYPE_PARENTHESIS, 2);
+    }
+
+    public function testEmptyTokens(): void
+    {
+        $code = '';
+        $tokens = Tokens::fromCode($code);
+
+        self::assertCount(0, $tokens);
+        self::assertFalse($tokens->isTokenKindFound(\T_OPEN_TAG));
+    }
+
+    public function testEmptyTokensMultiple(): void
+    {
+        $code = '';
+
+        $tokens = Tokens::fromCode($code);
+        self::assertFalse($tokens->isChanged());
+
+        $tokens->insertAt(0, new Token([\T_WHITESPACE, ' ']));
+        self::assertCount(1, $tokens);
+        self::assertFalse($tokens->isTokenKindFound(\T_OPEN_TAG));
+        self::assertTrue($tokens->isChanged());
+
+        $tokens2 = Tokens::fromCode($code);
+        self::assertCount(0, $tokens2);
+        self::assertFalse($tokens->isTokenKindFound(\T_OPEN_TAG));
+    }
+
+    public function testFromArray(): void
+    {
+        $code = '<?php echo 1;';
+
+        $tokens1 = Tokens::fromCode($code);
+        $tokens2 = Tokens::fromArray($tokens1->toArray());
+
+        self::assertTrue($tokens1->isTokenKindFound(\T_OPEN_TAG));
+        self::assertTrue($tokens2->isTokenKindFound(\T_OPEN_TAG));
+        self::assertSame($tokens1->getCodeHash(), $tokens2->getCodeHash());
+    }
+
+    public function testFromArrayEmpty(): void
+    {
+        $tokens = Tokens::fromArray([]);
+        self::assertFalse($tokens->isTokenKindFound(\T_OPEN_TAG));
+    }
+
+    /**
+     * @dataProvider provideIsEmptyCases
+     */
+    #[DataProvider('provideIsEmptyCases')]
+    public function testIsEmpty(Token $token, bool $isEmpty): void
+    {
+        $tokens = Tokens::fromArray([$token]);
+        Tokens::clearCache();
+        self::assertSame($isEmpty, $tokens->isEmptyAt(0), $token->toJson());
     }
 
     /**
      * @return iterable<int, array{Token, bool}>
      */
-    public static function provideIsObjectOperator80Cases(): iterable
+    public static function provideIsEmptyCases(): iterable
     {
-        yield [new Token([FCT::T_NULLSAFE_OBJECT_OPERATOR, '?->']), true];
+        yield [new Token(''), true];
+
+        yield [new Token('('), false];
+
+        yield [new Token([\T_WHITESPACE, ' ']), false];
     }
 
-    public function testIsGivenKind(): void
+    public function testClone(): void
     {
-        $braceToken = self::getBraceToken();
-        $foreachToken = self::getForeachToken();
+        $code = '<?php echo 1;';
+        $tokens = Tokens::fromCode($code);
 
-        self::assertFalse($braceToken->isGivenKind(\T_FOR));
-        self::assertFalse($braceToken->isGivenKind(\T_FOREACH));
-        self::assertFalse($braceToken->isGivenKind([\T_FOR]));
-        self::assertFalse($braceToken->isGivenKind([\T_FOREACH]));
-        self::assertFalse($braceToken->isGivenKind([\T_FOR, \T_FOREACH]));
+        $tokensClone = clone $tokens;
 
-        self::assertFalse($foreachToken->isGivenKind(\T_FOR));
-        self::assertTrue($foreachToken->isGivenKind(\T_FOREACH));
-        self::assertFalse($foreachToken->isGivenKind([\T_FOR]));
-        self::assertTrue($foreachToken->isGivenKind([\T_FOREACH]));
-        self::assertTrue($foreachToken->isGivenKind([\T_FOR, \T_FOREACH]));
-    }
+        self::assertTrue($tokens->isTokenKindFound(\T_OPEN_TAG));
+        self::assertTrue($tokensClone->isTokenKindFound(\T_OPEN_TAG));
 
-    public function testIsKeywords(): void
-    {
-        self::assertTrue(self::getForeachToken()->isKeyword());
-        self::assertFalse(self::getBraceToken()->isKeyword());
+        $count = \count($tokens);
+        self::assertCount($count, $tokensClone);
+
+        for ($i = 0; $i < $count; ++$i) {
+            self::assertTrue($tokens[$i]->equals($tokensClone[$i]));
+            self::assertNotSame($tokens[$i], $tokensClone[$i]);
+        }
     }
 
     /**
-     * @dataProvider provideIsMagicConstantCases
+     * @dataProvider provideEnsureWhitespaceAtIndexCases
      */
-    #[DataProvider('provideIsMagicConstantCases')]
-    public function testIsMagicConstant(?int $tokenId, string $content, bool $isConstant = true): void
+    #[DataProvider('provideEnsureWhitespaceAtIndexCases')]
+    public function testEnsureWhitespaceAtIndex(string $expected, string $input, int $index, int $offset, string $whiteSpace): void
     {
-        $token = new Token(
-            null === $tokenId ? $content : [$tokenId, $content],
+        $tokens = Tokens::fromCode($input);
+        $tokens->ensureWhitespaceAtIndex($index, $offset, $whiteSpace);
+        $tokens->clearEmptyTokens();
+        self::assertTokens(Tokens::fromCode($expected), $tokens);
+    }
+
+    /**
+     * @return iterable<int, array{string, string, int, int, string}>
+     */
+    public static function provideEnsureWhitespaceAtIndexCases(): iterable
+    {
+        yield [
+            '<?php echo 1;',
+            '<?php  echo 1;',
+            1,
+            1,
+            ' ',
+        ];
+
+        yield [
+            '<?php echo 7;',
+            '<?php   echo 7;',
+            1,
+            1,
+            ' ',
+        ];
+
+        yield [
+            '<?php  ',
+            '<?php  ',
+            1,
+            1,
+            '  ',
+        ];
+
+        yield [
+            '<?php $a. $b;',
+            '<?php $a.$b;',
+            2,
+            1,
+            ' ',
+        ];
+
+        yield [
+            '<?php $a .$b;',
+            '<?php $a.$b;',
+            2,
+            0,
+            ' ',
+        ];
+
+        yield [
+            "<?php\r\n",
+            '<?php ',
+            0,
+            1,
+            "\r\n",
+        ];
+
+        yield [
+            '<?php  $a.$b;',
+            '<?php $a.$b;',
+            2,
+            -1,
+            ' ',
+        ];
+
+        yield [
+            "<?php\t   ",
+            "<?php\n",
+            0,
+            1,
+            "\t   ",
+        ];
+
+        yield [
+            '<?php ',
+            '<?php ',
+            0,
+            1,
+            ' ',
+        ];
+
+        yield [
+            "<?php\n",
+            '<?php ',
+            0,
+            1,
+            "\n",
+        ];
+
+        yield [
+            "<?php\t",
+            '<?php ',
+            0,
+            1,
+            "\t",
+        ];
+
+        yield [
+            '<?php
+//
+ echo $a;',
+            '<?php
+//
+echo $a;',
+            2,
+            1,
+            "\n ",
+        ];
+
+        yield [
+            '<?php
+ echo $a;',
+            '<?php
+echo $a;',
+            0,
+            1,
+            "\n ",
+        ];
+
+        yield [
+            '<?php
+echo $a;',
+            '<?php echo $a;',
+            0,
+            1,
+            "\n",
+        ];
+
+        yield [
+            "<?php\techo \$a;",
+            '<?php echo $a;',
+            0,
+            1,
+            "\t",
+        ];
+    }
+
+    public function testAssertTokensAfterChanging(): void
+    {
+        $template = '<?php class SomeClass {
+                    %s//
+
+                    public function __construct($name)
+                    {
+                        $this->name = $name;
+                    }
+            }';
+
+        $tokens = Tokens::fromCode(\sprintf($template, ''));
+        $commentIndex = $tokens->getNextTokenOfKind(0, [[\T_COMMENT]]);
+
+        $tokens->insertAt(
+            $commentIndex,
+            [
+                new Token([\T_PRIVATE, 'private']),
+                new Token([\T_WHITESPACE, ' ']),
+                new Token([\T_VARIABLE, '$name']),
+                new Token(';'),
+            ],
         );
 
-        self::assertSame($isConstant, $token->isMagicConstant());
+        self::assertTrue($tokens->isChanged());
+
+        $expected = Tokens::fromCode(\sprintf($template, 'private $name;'));
+        self::assertFalse($expected->isChanged());
+
+        self::assertTokens($expected, $tokens);
     }
 
     /**
-     * @return iterable<int, array{0: null|int, 1: string, 2?: bool}>
+     * @dataProvider provideRemoveLeadingWhitespaceCases
      */
-    public static function provideIsMagicConstantCases(): iterable
+    #[DataProvider('provideRemoveLeadingWhitespaceCases')]
+    public function testRemoveLeadingWhitespace(int $index, ?string $whitespaces, string $expected, ?string $input = null): void
     {
-        $cases = [
-            [\T_CLASS_C, '__CLASS__'],
-            [\T_DIR, '__DIR__'],
-            [\T_FILE, '__FILE__'],
-            [\T_FUNC_C, '__FUNCTION__'],
-            [\T_LINE, '__LINE__'],
-            [\T_METHOD_C, '__METHOD__'],
-            [\T_NS_C, '__NAMESPACE__'],
-            [\T_TRAIT_C, '__TRAIT__'],
+        Tokens::clearCache();
+
+        $tokens = Tokens::fromCode($input ?? $expected);
+        $tokens->removeLeadingWhitespace($index, $whitespaces);
+
+        self::assertSame($expected, $tokens->generateCode());
+    }
+
+    /**
+     * @return iterable<int, array{0: int, 1: null|string, 2: string, 3?: string}>
+     */
+    public static function provideRemoveLeadingWhitespaceCases(): iterable
+    {
+        yield [
+            7,
+            null,
+            "<?php echo 1;//\necho 2;",
         ];
 
-        foreach ($cases as $case) {
-            yield [$case[0], strtolower($case[1])];
+        yield [
+            7,
+            null,
+            "<?php echo 1;//\necho 2;",
+            "<?php echo 1;//\n       echo 2;",
+        ];
+
+        yield [
+            7,
+            null,
+            "<?php echo 1;//\r\necho 2;",
+            "<?php echo 1;//\r\n       echo 2;",
+        ];
+
+        yield [
+            7,
+            " \t",
+            "<?php echo 1;//\n//",
+            "<?php echo 1;//\n       //",
+        ];
+
+        yield [
+            6,
+            "\t ",
+            '<?php echo 1;//',
+            "<?php echo 1;\t \t \t //",
+        ];
+
+        yield [
+            8,
+            null,
+            '<?php $a = 1;//',
+            '<?php $a = 1;           //',
+        ];
+
+        yield [
+            6,
+            null,
+            '<?php echo 1;echo 2;',
+            "<?php echo 1;  \n          \n \n     \necho 2;",
+        ];
+
+        yield [
+            8,
+            null,
+            "<?php echo 1;  // 1\necho 2;",
+            "<?php echo 1;  // 1\n          \n \n     \necho 2;",
+        ];
+    }
+
+    /**
+     * @dataProvider provideRemoveTrailingWhitespaceCases
+     */
+    #[DataProvider('provideRemoveTrailingWhitespaceCases')]
+    public function testRemoveTrailingWhitespace(int $index, ?string $whitespaces, string $expected, ?string $input = null): void
+    {
+        Tokens::clearCache();
+
+        $tokens = Tokens::fromCode($input ?? $expected);
+        $tokens->removeTrailingWhitespace($index, $whitespaces);
+
+        self::assertSame($expected, $tokens->generateCode());
+    }
+
+    /**
+     * @return iterable<int, array{0: int, 1: null|string, 2: string, 3?: string}>
+     */
+    public static function provideRemoveTrailingWhitespaceCases(): iterable
+    {
+        $leadingCases = self::provideRemoveLeadingWhitespaceCases();
+
+        foreach ($leadingCases as $leadingCase) {
+            $leadingCase[0] -= 2;
+
+            yield $leadingCase;
+        }
+    }
+
+    public function testRemovingLeadingWhitespaceWithEmptyTokenInCollection(): void
+    {
+        $code = "<?php\n    /* I will be removed */MY_INDEX_IS_THREE;foo();";
+        $tokens = Tokens::fromCode($code);
+        $tokens->clearAt(2);
+
+        $tokens->removeLeadingWhitespace(3);
+
+        $tokens->clearEmptyTokens();
+        self::assertTokens(Tokens::fromCode("<?php\nMY_INDEX_IS_THREE;foo();"), $tokens);
+    }
+
+    public function testRemovingTrailingWhitespaceWithEmptyTokenInCollection(): void
+    {
+        $code = "<?php\nMY_INDEX_IS_ONE/* I will be removed */    ;foo();";
+        $tokens = Tokens::fromCode($code);
+        $tokens->clearAt(2);
+
+        $tokens->removeTrailingWhitespace(1);
+
+        $tokens->clearEmptyTokens();
+        self::assertTokens(Tokens::fromCode("<?php\nMY_INDEX_IS_ONE;foo();"), $tokens);
+    }
+
+    /**
+     * Action that begins with the word "remove" should not change the size of collection.
+     */
+    public function testRemovingLeadingWhitespaceWillNotIncreaseTokensCount(): void
+    {
+        $tokens = Tokens::fromCode('<?php
+                                    // Foo
+                                    $bar;');
+        $originalCount = $tokens->count();
+
+        $tokens->removeLeadingWhitespace(4);
+
+        self::assertCount($originalCount, $tokens);
+        self::assertSame(
+            '<?php
+                                    // Foo
+$bar;',
+            $tokens->generateCode(),
+        );
+    }
+
+    /**
+     * Action that begins with the word "remove" should not change the size of collection.
+     */
+    public function testRemovingTrailingWhitespaceWillNotIncreaseTokensCount(): void
+    {
+        $tokens = Tokens::fromCode('<?php
+                                    // Foo
+                                    $bar;');
+        $originalCount = $tokens->count();
+
+        $tokens->removeTrailingWhitespace(2);
+
+        self::assertCount($originalCount, $tokens);
+        self::assertSame(
+            '<?php
+                                    // Foo
+$bar;',
+            $tokens->generateCode(),
+        );
+    }
+
+    /**
+     * @param null|array{type: Tokens::BLOCK_TYPE_*, isStart: bool} $expected
+     *
+     * @dataProvider provideDetectBlockTypeCases
+     */
+    #[DataProvider('provideDetectBlockTypeCases')]
+    public function testDetectBlockType(?array $expected, string $code, int $index): void
+    {
+        $tokens = Tokens::fromCode($code);
+        self::assertSame($expected, Tokens::detectBlockType($tokens[$index]));
+    }
+
+    /**
+     * @return iterable<int, array{null|array{type: Tokens::BLOCK_TYPE_*, isStart: bool}, string, int}>
+     */
+    public static function provideDetectBlockTypeCases(): iterable
+    {
+        yield [
+            [
+                'type' => Tokens::BLOCK_TYPE_BRACE,
+                'isStart' => true,
+            ],
+            '<?php { echo 1; }',
+            1,
+        ];
+
+        yield [
+            null,
+            '<?php { echo 1;}',
+            0,
+        ];
+    }
+
+    public function testOverrideRangeTokens(): void
+    {
+        $expected = [
+            new Token([\T_OPEN_TAG, '<?php ']),
+            new Token([\T_FUNCTION, 'function']),
+            new Token([\T_WHITESPACE, ' ']),
+            new Token([\T_STRING, 'foo']),
+            new Token('('),
+            new Token([\T_ARRAY, 'array']),
+            new Token([\T_WHITESPACE, ' ']),
+            new Token([\T_VARIABLE, '$bar']),
+            new Token(')'),
+            new Token('{'),
+            new Token('}'),
+        ];
+        $code = '<?php function foo(array $bar){}';
+        $indexStart = 5;
+        $indexEnd = 5;
+        $items = Tokens::fromArray([new Token([\T_ARRAY, 'array'])]);
+
+        $tokens = Tokens::fromCode($code);
+        $tokens->overrideRange($indexStart, $indexEnd, $items);
+        $tokens->clearEmptyTokens();
+
+        self::assertTokens(Tokens::fromArray($expected), $tokens);
+    }
+
+    /**
+     * @param list<Token>       $expected
+     * @param array<int, Token> $items
+     *
+     * @dataProvider provideOverrideRangeCases
+     */
+    #[DataProvider('provideOverrideRangeCases')]
+    public function testOverrideRange(array $expected, string $code, int $indexStart, int $indexEnd, array $items): void
+    {
+        $tokens = Tokens::fromCode($code);
+        $tokens->overrideRange($indexStart, $indexEnd, $items);
+        $tokens->clearEmptyTokens();
+
+        self::assertTokens(Tokens::fromArray($expected), $tokens);
+    }
+
+    /**
+     * @return iterable<array{list<Token>, string, int, int, array<int, Token>}>
+     */
+    public static function provideOverrideRangeCases(): iterable
+    {
+        // typically done by transformers, here we test the reverse
+
+        yield 'override different tokens but same content' => [
+            [
+                new Token([\T_OPEN_TAG, '<?php ']),
+                new Token([\T_FUNCTION, 'function']),
+                new Token([\T_WHITESPACE, ' ']),
+                new Token([\T_STRING, 'foo']),
+                new Token('('),
+                new Token([\T_ARRAY, 'array']),
+                new Token([\T_WHITESPACE, ' ']),
+                new Token([\T_VARIABLE, '$bar']),
+                new Token(')'),
+                new Token('{'),
+                new Token('}'),
+            ],
+            '<?php function foo(array $bar){}',
+            5,
+            5,
+            [new Token([\T_ARRAY, 'array'])],
+        ];
+
+        yield 'add more item than in range' => [
+            [
+                new Token([\T_OPEN_TAG, "<?php\n"]),
+                new Token([\T_COMMENT, '// test']),
+                new Token([\T_WHITESPACE, "\n"]),
+                new Token([\T_COMMENT, '// test']),
+                new Token([\T_WHITESPACE, "\n"]),
+                new Token([\T_COMMENT, '// test']),
+                new Token([\T_WHITESPACE, "\n"]),
+            ],
+            "<?php\n#comment",
+            1,
+            1,
+            [
+                new Token([\T_COMMENT, '// test']),
+                new Token([\T_WHITESPACE, "\n"]),
+                new Token([\T_COMMENT, '// test']),
+                new Token([\T_WHITESPACE, "\n"]),
+                new Token([\T_COMMENT, '// test']),
+                new Token([\T_WHITESPACE, "\n"]),
+            ],
+        ];
+
+        yield [
+            [
+                new Token([\T_OPEN_TAG, "<?php\n"]),
+                new Token([\T_COMMENT, '#comment1']),
+                new Token([\T_WHITESPACE, "\n"]),
+                new Token([\T_COMMENT, '// test 1']),
+                new Token([\T_WHITESPACE, "\n"]),
+                new Token([\T_COMMENT, '#comment5']),
+                new Token([\T_WHITESPACE, "\n"]),
+                new Token([\T_COMMENT, '#comment6']),
+            ],
+            "<?php\n#comment1\n#comment2\n#comment3\n#comment4\n#comment5\n#comment6",
+            3,
+            7,
+            [
+                new Token([\T_COMMENT, '// test 1']),
+            ],
+        ];
+
+        yield [
+            [
+                new Token([\T_OPEN_TAG, "<?php\n"]),
+                new Token([\T_COMMENT, '// test']),
+            ],
+            "<?php\n#comment1\n#comment2\n#comment3\n#comment4\n#comment5\n#comment6\n#comment7",
+            1,
+            13,
+            [
+                new Token([\T_COMMENT, '// test']),
+            ],
+        ];
+
+        yield [
+            [
+                new Token([\T_OPEN_TAG, "<?php\n"]),
+                new Token([\T_COMMENT, '// test']),
+            ],
+            "<?php\n#comment",
+            1,
+            1,
+            [
+                new Token([\T_COMMENT, '// test']),
+            ],
+        ];
+    }
+
+    public function testInitialChangedState(): void
+    {
+        $tokens = Tokens::fromCode("<?php\n");
+        self::assertFalse($tokens->isChanged());
+
+        $tokens = Tokens::fromArray(
+            [
+                new Token([\T_OPEN_TAG, "<?php\n"]),
+                new Token([\T_STRING, 'Foo']),
+                new Token(';'),
+            ],
+        );
+        self::assertFalse($tokens->isChanged());
+    }
+
+    /**
+     * @param -1|1 $direction
+     *
+     * @dataProvider provideGetMeaningfulTokenSiblingCases
+     */
+    #[DataProvider('provideGetMeaningfulTokenSiblingCases')]
+    public function testGetMeaningfulTokenSibling(?int $expectIndex, int $index, int $direction, string $source): void
+    {
+        Tokens::clearCache();
+        $tokens = Tokens::fromCode($source);
+
+        self::assertSame($expectIndex, $tokens->getMeaningfulTokenSibling($index, $direction));
+    }
+
+    /**
+     * @return iterable<array{null|int, int, int, string}>
+     */
+    public static function provideGetMeaningfulTokenSiblingCases(): iterable
+    {
+        yield [null, 0, 1, '<?php '];
+
+        yield [null, 1, 1, '<?php /**/ /**/ /**/ /**/#'];
+
+        for ($i = 0; $i < 3; ++$i) {
+            yield '>'.$i => [3, $i, 1, '<?php /**/ foo();'];
         }
 
-        $foreachToken = self::getForeachToken();
+        yield '>>' => [4, 3, 1, '<?php /**/ foo();'];
 
-        yield [$foreachToken->getId(), $foreachToken->getContent(), false];
+        yield '@ end' => [null, 6, 1, '<?php /**/ foo();'];
 
-        yield [$foreachToken->getId(), strtoupper($foreachToken->getContent()), false];
+        yield 'over end' => [null, 888, 1, '<?php /**/ foo();'];
 
-        $braceToken = self::getBraceToken();
+        yield [0, 3, -1, '<?php /**/ foo();'];
 
-        yield [$braceToken->getId(), $braceToken->getContent(), false];
+        yield [4, 5, -1, '<?php /**/ foo();'];
+
+        yield [5, 6, -1, '<?php /**/ foo();'];
+
+        yield [null, 0, -1, '<?php /**/ foo();'];
     }
 
     /**
-     * @dataProvider provideIsNativeConstantCases
+     * @dataProvider provideInsertSlicesAtMultiplePlacesCases
+     *
+     * @param list<Token> $slices
      */
-    #[DataProvider('provideIsNativeConstantCases')]
-    public function testIsNativeConstant(Token $token, bool $isNativeConstant): void
+    #[DataProvider('provideInsertSlicesAtMultiplePlacesCases')]
+    public function testInsertSlicesAtMultiplePlaces(string $expected, array $slices): void
     {
-        self::assertSame($isNativeConstant, $token->isNativeConstant());
+        $input = <<<'EOF'
+            <?php
+
+            $after = get_class($after);
+            $before = get_class($before);
+            EOF;
+
+        $tokens = Tokens::fromCode($input);
+        $tokens->insertSlices([
+            16 => $slices,
+            6 => $slices,
+        ]);
+        self::assertTokens(Tokens::fromCode($expected), $tokens);
     }
 
     /**
-     * @return iterable<int, array{Token, bool}>
+     * @return iterable<string, array{string, array<int, Token>}>
      */
-    public static function provideIsNativeConstantCases(): iterable
+    public static function provideInsertSlicesAtMultiplePlacesCases(): iterable
     {
-        yield [self::getBraceToken(), false];
+        yield 'one slice count' => [
+            <<<'EOF'
+                <?php
 
-        yield [self::getForeachToken(), false];
+                $after = /*foo*/get_class($after);
+                $before = /*foo*/get_class($before);
+                EOF,
+            [new Token([\T_COMMENT, '/*foo*/'])],
+        ];
 
-        yield [new Token([\T_STRING, 'null', 1]), true];
+        yield 'two slice count' => [
+            <<<'EOF'
+                <?php
 
-        yield [new Token([\T_STRING, 'false', 1]), true];
+                $after = (string) get_class($after);
+                $before = (string) get_class($before);
+                EOF,
+            [new Token([\T_STRING_CAST, '(string)']), new Token([\T_WHITESPACE, ' '])],
+        ];
 
-        yield [new Token([\T_STRING, 'true', 1]), true];
+        yield 'three slice count' => [
+            <<<'EOF'
+                <?php
 
-        yield [new Token([\T_STRING, 'tRuE', 1]), true];
+                $after = !(bool) get_class($after);
+                $before = !(bool) get_class($before);
+                EOF,
+            [new Token('!'), new Token([\T_BOOL_CAST, '(bool)']), new Token([\T_WHITESPACE, ' '])],
+        ];
+    }
 
-        yield [new Token([\T_STRING, 'TRUE', 1]), true];
+    public function testInsertSlicesChangesState(): void
+    {
+        $tokens = Tokens::fromCode('<?php echo 1234567890;');
+
+        self::assertFalse($tokens->isChanged());
+        self::assertFalse($tokens->isTokenKindFound(\T_COMMENT));
+        self::assertSame(5, $tokens->getSize());
+
+        $tokens->insertSlices([1 => new Token([\T_COMMENT, '/* comment */'])]);
+
+        self::assertTrue($tokens->isChanged());
+        self::assertTrue($tokens->isTokenKindFound(\T_COMMENT));
+        self::assertSame(6, $tokens->getSize());
     }
 
     /**
-     * @dataProvider provideIsWhitespaceCases
+     * @param array<int, list<Token>|Token|Tokens> $slices
+     *
+     * @dataProvider provideInsertSlicesCases
      */
-    #[DataProvider('provideIsWhitespaceCases')]
-    public function testIsWhitespace(Token $token, bool $isWhitespace, ?string $whitespaces = null): void
+    #[DataProvider('provideInsertSlicesCases')]
+    public function testInsertSlices(Tokens $expected, Tokens $tokens, array $slices): void
     {
-        if (null !== $whitespaces) {
-            self::assertSame($isWhitespace, $token->isWhitespace($whitespaces));
-        } else {
-            self::assertSame($isWhitespace, $token->isWhitespace(null));
-            self::assertSame($isWhitespace, $token->isWhitespace());
+        $tokens->insertSlices($slices);
+        self::assertTokens($expected, $tokens);
+    }
+
+    /**
+     * @return iterable<string, array{Tokens, Tokens, array<int, list<Token>|Token|Tokens>}>
+     */
+    public static function provideInsertSlicesCases(): iterable
+    {
+        // basic insert of single token at 3 different locations including appending as new token
+
+        $template = "<?php\n%s\n/* single token test header */%s\necho 1;\n%s";
+        $commentContent = '/* test */';
+        $commentToken = new Token([\T_COMMENT, $commentContent]);
+        $from = Tokens::fromCode(\sprintf($template, '', '', ''));
+
+        yield 'single insert @ 1' => [
+            Tokens::fromCode(\sprintf($template, $commentContent, '', '')),
+            clone $from,
+            [1 => $commentToken],
+        ];
+
+        yield 'single insert @ 3' => [
+            Tokens::fromCode(\sprintf($template, '', $commentContent, '')),
+            clone $from,
+            [3 => Tokens::fromArray([$commentToken])],
+        ];
+
+        yield 'single insert @ 9' => [
+            Tokens::fromCode(\sprintf($template, '', '', $commentContent)),
+            clone $from,
+            [9 => [$commentToken]],
+        ];
+
+        // basic tests for single token, array of that token and tokens object with that token
+
+        $openTagToken = new Token([\T_OPEN_TAG, "<?php\n"]);
+        $expected = Tokens::fromArray([$openTagToken]);
+
+        $slices = [
+            [0 => $openTagToken],
+            [0 => [clone $openTagToken]],
+            [0 => clone Tokens::fromArray([$openTagToken])],
+        ];
+
+        foreach ($slices as $i => $slice) {
+            yield 'insert open tag @ 0 into empty collection '.$i => [$expected, new Tokens(), $slice];
         }
-    }
 
-    /**
-     * @return iterable<int, array{0: Token, 1: bool, 2?: string}>
-     */
-    public static function provideIsWhitespaceCases(): iterable
-    {
-        yield [self::getBraceToken(), false];
+        // test insert lists of tokens, index out of order
 
-        yield [self::getForeachToken(), false];
+        $setOne = [
+            new Token([\T_ECHO, 'echo']),
+            new Token([\T_WHITESPACE, ' ']),
+            new Token([\T_CONSTANT_ENCAPSED_STRING, '"new"']),
+            new Token(';'),
+        ];
 
-        yield [new Token(' '), true];
+        $setTwo = [
+            new Token([\T_WHITESPACE, ' ']),
+            new Token([\T_COMMENT, '/* new comment */']),
+        ];
 
-        yield [new Token("\t "), true];
+        $setThree = Tokens::fromArray([
+            new Token([\T_VARIABLE, '$new']),
+            new Token([\T_WHITESPACE, ' ']),
+            new Token('='),
+            new Token([\T_WHITESPACE, ' ']),
+            new Token([\T_LNUMBER, '8899']),
+            new Token(';'),
+            new Token([\T_WHITESPACE, "\n"]),
+        ]);
 
-        yield [new Token("\t "), false, ' '];
+        $template = "<?php\n%s\n/* header */%s\necho 789;\n%s";
+        $expected = Tokens::fromCode(
+            \sprintf(
+                $template,
+                'echo "new";',
+                ' /* new comment */',
+                "\$new = 8899;\n",
+            ),
+        );
+        $from = Tokens::fromCode(\sprintf($template, '', '', ''));
 
-        yield [new Token([\T_WHITESPACE, "\r", 1]), true];
+        yield 'insert 3 token collections' => [$expected, $from, [9 => $setThree, 1 => $setOne, 3 => $setTwo]];
 
-        yield [new Token([\T_WHITESPACE, "\0", 1]), true];
+        $sets = [];
 
-        yield [new Token([\T_WHITESPACE, "\x0B", 1]), true];
+        for ($j = 0; $j < 4; ++$j) {
+            $set = ['tokens' => [], 'content' => ''];
 
-        yield [new Token([\T_WHITESPACE, "\n", 1]), true];
+            for ($i = 0; $i < 10; ++$i) {
+                $content = \sprintf('/* new %d|%s */', $j, $i);
 
-        yield [new Token([\T_WHITESPACE, "\n", 1]), false, " \t"];
-    }
+                $set['tokens'][] = new Token([\T_COMMENT, $content]);
+                $set['content'] .= $content;
+            }
 
-    /**
-     * @param mixed                     $prototype
-     * @param ?class-string<\Throwable> $expectedExceptionClass
-     *
-     * @dataProvider provideCreatingTokenCases
-     */
-    #[DataProvider('provideCreatingTokenCases')]
-    public function testCreatingToken($prototype, ?int $expectedId, ?string $expectedContent, ?bool $expectedIsArray, ?string $expectedExceptionClass = null): void
-    {
-        if (null !== $expectedExceptionClass) {
-            $this->expectException($expectedExceptionClass);
+            $sets[$j] = $set;
         }
 
-        $token = new Token($prototype);
-        self::assertSame($expectedId, $token->getId());
-        self::assertSame($expectedContent, $token->getContent());
-        self::assertSame($expectedIsArray, $token->isArray());
+        \assert(\array_key_exists(0, $sets));
+        \assert(\array_key_exists(1, $sets));
+        \assert(\array_key_exists(2, $sets));
+        \assert(\array_key_exists(3, $sets));
+
+        yield 'overlapping inserts of bunch of comments' => [
+            Tokens::fromCode(\sprintf("<?php\n%s/* line #1 */\n%s/* line #2 */\n%s/* line #3 */%s", $sets[0]['content'], $sets[1]['content'], $sets[2]['content'], $sets[3]['content'])),
+            Tokens::fromCode("<?php\n/* line #1 */\n/* line #2 */\n/* line #3 */"),
+            [1 => $sets[0]['tokens'], 3 => $sets[1]['tokens'], 5 => $sets[2]['tokens'], 6 => $sets[3]['tokens']],
+        ];
+    }
+
+    public function testBlockEdgeCachingOffsetSet(): void
+    {
+        $tokens = $this->getBlockEdgeCachingTestTokens();
+
+        $endIndex = $tokens->findBlockEnd(Tokens::BLOCK_TYPE_ARRAY_BRACKET, 5);
+        self::assertSame(9, $endIndex);
+
+        $tokens->offsetSet(5, new Token('('));
+        $tokens->offsetSet(9, new Token('('));
+
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('Invalid param $startIndex - not a proper block "start".');
+
+        $tokens->findBlockEnd(Tokens::BLOCK_TYPE_ARRAY_BRACKET, 5);
+    }
+
+    public function testBlockEdgeCachingOffsetSetPruneEvenIfTokenEquals(): void
+    {
+        $tokens = Tokens::fromArray([
+            new Token([\T_OPEN_TAG, '<?php ']),
+            new Token([\T_VARIABLE, '$a']),
+            new Token('='),
+            new Token([\T_WHITESPACE, ' ']),
+            new Token([CT::T_ARRAY_BRACKET_OPEN, '[']),
+            new Token([\T_WHITESPACE, ' ']),
+            new Token([CT::T_ARRAY_BRACKET_CLOSE, ']']),
+            new Token(';'),
+        ]);
+
+        self::assertSame(6, $tokens->findBlockEnd(Tokens::BLOCK_TYPE_ARRAY_BRACKET, 4));
+        self::assertSame(4, $tokens->findBlockStart(Tokens::BLOCK_TYPE_ARRAY_BRACKET, 6));
+
+        $tokens->overrideRange(3, 6, [
+            new Token([CT::T_ARRAY_BRACKET_OPEN, '[']),
+            $tokens[4],
+            new Token([CT::T_ARRAY_BRACKET_CLOSE, ']']),
+            $tokens[6],
+        ]);
+
+        self::assertSame(5, $tokens->findBlockEnd(Tokens::BLOCK_TYPE_ARRAY_BRACKET, 4));
+        self::assertSame(4, $tokens->findBlockStart(Tokens::BLOCK_TYPE_ARRAY_BRACKET, 5));
+
+        self::assertSame(6, $tokens->findBlockEnd(Tokens::BLOCK_TYPE_ARRAY_BRACKET, 3));
+        self::assertSame(3, $tokens->findBlockStart(Tokens::BLOCK_TYPE_ARRAY_BRACKET, 6));
+    }
+
+    public function testBlockEdgeCachingClearAt(): void
+    {
+        $tokens = $this->getBlockEdgeCachingTestTokens();
+
+        $endIndex = $tokens->findBlockEnd(Tokens::BLOCK_TYPE_ARRAY_BRACKET, 5);
+        self::assertSame(9, $endIndex);
+
+        $tokens->clearAt(7); // note: offsetUnset doesn't work here
+        $endIndex = $tokens->findBlockEnd(Tokens::BLOCK_TYPE_ARRAY_BRACKET, 5);
+        self::assertSame(9, $endIndex);
+
+        $tokens->clearEmptyTokens();
+        $endIndex = $tokens->findBlockEnd(Tokens::BLOCK_TYPE_ARRAY_BRACKET, 5);
+        self::assertSame(8, $endIndex);
+    }
+
+    public function testBlockEdgeCachingInsertSlices(): void
+    {
+        $tokens = $this->getBlockEdgeCachingTestTokens();
+
+        $endIndex = $tokens->findBlockEnd(Tokens::BLOCK_TYPE_ARRAY_BRACKET, 5);
+        self::assertSame(9, $endIndex);
+
+        $tokens->insertSlices([6 => [new Token([\T_COMMENT, '/* A */'])], new Token([\T_COMMENT, '/* B */'])]);
+
+        $endIndex = $tokens->findBlockEnd(Tokens::BLOCK_TYPE_ARRAY_BRACKET, 5);
+        self::assertSame(11, $endIndex);
+    }
+
+    public function testNamespaceDeclarations(): void
+    {
+        $code = '<?php // no namespaces';
+        $tokens = Tokens::fromCode($code);
+
+        self::assertSame(
+            serialize([
+                new NamespaceAnalysis(
+                    '',
+                    '',
+                    0,
+                    0,
+                    0,
+                    1,
+                ),
+            ]),
+            serialize($tokens->getNamespaceDeclarations()),
+        );
+
+        $newNS = '<?php namespace Foo\Bar;';
+        $tokens->insertAt(2, Tokens::fromCode($newNS));
+
+        self::assertSame(
+            serialize([
+                new NamespaceAnalysis(
+                    'Foo\Bar',
+                    'Bar',
+                    3,
+                    8,
+                    3,
+                    8,
+                ),
+            ]),
+            serialize($tokens->getNamespaceDeclarations()),
+        );
+    }
+
+    public function testFindingToken(): void
+    {
+        $tokens = Tokens::fromCode('<?php $x;');
+
+        self::assertTrue($tokens->isTokenKindFound(\T_VARIABLE));
+
+        $tokens->offsetUnset(1);
+        $tokens->offsetUnset(1); // 2nd unset of the same index should not crash anything
+        self::assertFalse($tokens->isTokenKindFound(\T_VARIABLE));
+
+        $tokens[1] = new Token([\T_VARIABLE, '$x']);
+        self::assertTrue($tokens->isTokenKindFound(\T_VARIABLE));
+    }
+
+    public function testSettingSizeThrowsException(): void
+    {
+        $tokens = new Tokens();
+
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('Changing tokens collection size explicitly is not allowed.');
+
+        $tokens->setSize(3);
+    }
+
+    public function testSettingSizeInTryCatchBlockDoesNotChangeSize(): void
+    {
+        $tokens = Tokens::fromCode('<?php $x = true;');
+        $size = $tokens->getSize();
+
+        try {
+            $tokens->setSize(5);
+        } catch (\RuntimeException $exception) {
+            self::assertSame('Changing tokens collection size explicitly is not allowed.', $exception->getMessage());
+        }
+
+        self::assertSame($size, $tokens->getSize());
     }
 
     /**
-     * @return iterable<int, array{0: mixed, 1: null|int, 2: null|string, 3: null|bool, 4?: string}>
-     */
-    public static function provideCreatingTokenCases(): iterable
-    {
-        yield [[\T_FOREACH, 'foreach'], \T_FOREACH, 'foreach', true];
-
-        yield ['(', null, '(', false];
-
-        yield [123, null, null, null, \InvalidArgumentException::class];
-
-        yield [false, null, null, null, \InvalidArgumentException::class];
-
-        yield [null, null, null, null, \InvalidArgumentException::class];
-    }
-
-    public function testEqualsDefaultIsCaseSensitive(): void
-    {
-        $token = new Token([\T_FUNCTION, 'function', 1]);
-
-        self::assertTrue($token->equals([\T_FUNCTION, 'function']));
-        self::assertFalse($token->equals([\T_FUNCTION, 'Function']));
-    }
-
-    /**
-     * @param _PhpTokenPrototypePartial|Token $other
-     *
-     * @dataProvider provideEqualsCases
-     */
-    #[DataProvider('provideEqualsCases')]
-    public function testEquals(Token $token, bool $equals, $other, bool $caseSensitive = true): void
-    {
-        self::assertSame($equals, $token->equals($other, $caseSensitive));
-    }
-
-    /**
-     * @return iterable<int, array{0: Token, 1: bool, 2: _PhpTokenPrototypePartial|Token, 3?: bool}>
-     */
-    public static function provideEqualsCases(): iterable
-    {
-        $brace = self::getBraceToken();
-        $function = new Token([\T_FUNCTION, 'function', 1]);
-
-        yield [$brace, false, '!'];
-
-        yield [$brace, false, '!', false];
-
-        yield [$brace, true, '('];
-
-        yield [$brace, true, '(', false];
-
-        yield [$function, false, '('];
-
-        yield [$function, false, '(', false];
-
-        yield [$function, false, [\T_NAMESPACE]];
-
-        yield [$function, false, [\T_NAMESPACE], false];
-
-        yield [$function, false, [\T_VARIABLE, 'function']];
-
-        yield [$function, false, [\T_VARIABLE, 'function'], false];
-
-        yield [$function, false, [\T_VARIABLE, 'Function']];
-
-        yield [$function, false, [\T_VARIABLE, 'Function'], false];
-
-        yield [$function, true, [\T_FUNCTION]];
-
-        yield [$function, true, [\T_FUNCTION], false];
-
-        yield [$function, true, [\T_FUNCTION, 'function']];
-
-        yield [$function, true, [\T_FUNCTION, 'function'], false];
-
-        yield [$function, false, [\T_FUNCTION, 'Function']];
-
-        yield [$function, true, [\T_FUNCTION, 'Function'], false];
-
-        yield [$function, false, [\T_FUNCTION, 'junction'], false];
-
-        yield [$function, true, new Token([\T_FUNCTION, 'function'])];
-
-        yield [$function, false, new Token([\T_FUNCTION, 'Function'])];
-
-        yield [$function, true, new Token([\T_FUNCTION, 'Function']), false];
-
-        yield [new Token('&'), true, '&'];
-    }
-
-    /**
-     * @param _PhpTokenPrototypePartial|Token $other
-     *
-     * @dataProvider provideEquals81Cases
-     *
      * @requires PHP >= 8.1.0
      */
-    #[DataProvider('provideEquals81Cases')]
     #[RequiresPhp('>= 8.1.0')]
-    public function testEquals81(Token $token, bool $equals, $other): void
+    public function testToJson(): void
     {
-        self::assertSame($equals, $token->equals($other));
+        self::assertSame(
+            \sprintf(
+                <<<'JSON'
+                    [
+                        {
+                            "id": %d,
+                            "name": "T_OPEN_TAG",
+                            "content": "<?php ",
+                            "isArray": true,
+                            "changed": false
+                        },
+                        {
+                            "id": %d,
+                            "name": "T_RETURN",
+                            "content": "return",
+                            "isArray": true,
+                            "changed": false
+                        },
+                        {
+                            "id": %d,
+                            "name": "T_WHITESPACE",
+                            "content": " ",
+                            "isArray": true,
+                            "changed": false
+                        },
+                        {
+                            "id": %d,
+                            "name": "T_LNUMBER",
+                            "content": 1,
+                            "isArray": true,
+                            "changed": false
+                        },
+                        {
+                            "id": null,
+                            "name": null,
+                            "content": ";",
+                            "isArray": false,
+                            "changed": false
+                        }
+                    ]
+                    JSON,
+                \T_OPEN_TAG,
+                \T_RETURN,
+                \T_WHITESPACE,
+                \T_LNUMBER,
+            ),
+            Tokens::fromCode('<?php return 1;')->toJson(),
+        );
+    }
+
+    private function getBlockEdgeCachingTestTokens(): Tokens
+    {
+        Tokens::clearCache();
+
+        return Tokens::fromArray([
+            new Token([\T_OPEN_TAG, '<?php ']),
+            new Token([\T_VARIABLE, '$a']),
+            new Token([\T_WHITESPACE, ' ']),
+            new Token('='),
+            new Token([\T_WHITESPACE, ' ']),
+            new Token([CT::T_ARRAY_BRACKET_OPEN, '[']),
+            new Token([\T_WHITESPACE, ' ']),
+            new Token([\T_COMMENT, '/* foo */']),
+            new Token([\T_WHITESPACE, ' ']),
+            new Token([CT::T_ARRAY_BRACKET_CLOSE, ']']),
+            new Token(';'),
+            new Token([\T_WHITESPACE, "\n"]),
+        ]);
     }
 
     /**
-     * @return iterable<int, array{0: Token, 1: bool, 2: _PhpTokenPrototypePartial|Token}>
+     * @param Tokens::BLOCK_TYPE_* $type
      */
-    public static function provideEquals81Cases(): iterable
+    private static function assertFindBlockEnd(int $expectedIndex, string $source, int $type, int $searchIndex): void
     {
-        yield [new Token('&'), true, new Token([FCT::T_AMPERSAND_FOLLOWED_BY_VAR_OR_VARARG, '&'])];
+        Tokens::clearCache();
+        $tokens = Tokens::fromCode($source);
 
-        yield [new Token('&'), true, new Token([FCT::T_AMPERSAND_NOT_FOLLOWED_BY_VAR_OR_VARARG, '&'])];
+        self::assertSame($expectedIndex, $tokens->findBlockEnd($type, $searchIndex));
+        self::assertSame($searchIndex, $tokens->findBlockStart($type, $expectedIndex));
 
-        yield [new Token([FCT::T_AMPERSAND_FOLLOWED_BY_VAR_OR_VARARG, '&']), true, '&'];
+        $detectedType = Tokens::detectBlockType($tokens[$searchIndex]);
+        self::assertIsArray($detectedType);
+        self::assertArrayHasKey('type', $detectedType);
+        self::assertArrayHasKey('isStart', $detectedType);
+        self::assertSame($type, $detectedType['type']);
+        self::assertTrue($detectedType['isStart']);
 
-        yield [new Token([FCT::T_AMPERSAND_FOLLOWED_BY_VAR_OR_VARARG, '&']), true, new Token([FCT::T_AMPERSAND_FOLLOWED_BY_VAR_OR_VARARG, '&'])];
-
-        yield [new Token([FCT::T_AMPERSAND_NOT_FOLLOWED_BY_VAR_OR_VARARG, '&']), true, '&'];
-
-        yield [new Token([FCT::T_AMPERSAND_NOT_FOLLOWED_BY_VAR_OR_VARARG, '&']), true, new Token([FCT::T_AMPERSAND_NOT_FOLLOWED_BY_VAR_OR_VARARG, '&'])];
-    }
-
-    public function testFindGivenKindAfterReplacingLiteralAmpersand(): void
-    {
-        $ampersand = new Token([FCT::T_AMPERSAND_FOLLOWED_BY_VAR_OR_VARARG, '&']);
-        $tokens = Tokens::fromArray([new Token('&'), $ampersand]);
-        self::assertCount(1, $tokens->countTokenKind('&'));
-
-        $tokens[0] = $ampersand;
-        self::assertCount(0, $tokens->countTokenKind('&'));
-    }
-
-    public function testEqualsAnyDefaultIsCaseSensitive(): void
-    {
-        $token = new Token([\T_FUNCTION, 'function', 1]);
-
-        self::assertTrue($token->equalsAny([[\T_FUNCTION, 'function']]));
-        self::assertFalse($token->equalsAny([[\T_FUNCTION, 'Function']]));
+        $detectedType = Tokens::detectBlockType($tokens[$expectedIndex]);
+        self::assertIsArray($detectedType);
+        self::assertArrayHasKey('type', $detectedType);
+        self::assertArrayHasKey('isStart', $detectedType);
+        self::assertSame($type, $detectedType['type']);
+        self::assertFalse($detectedType['isStart']);
     }
 
     /**
-     * @param list<_PhpTokenPrototypePartial|Token> $other
-     *
-     * @dataProvider provideEqualsAnyCases
+     * @param null|array<int, Token> $expected
+     * @param null|array<int, Token> $input
      */
-    #[DataProvider('provideEqualsAnyCases')]
-    public function testEqualsAny(bool $equalsAny, array $other, bool $caseSensitive = true): void
+    private static function assertEqualsTokensArray(?array $expected = null, ?array $input = null): void
     {
-        $token = new Token([\T_FUNCTION, 'function', 1]);
+        if (null === $expected) {
+            self::assertNull($input);
 
-        self::assertSame($equalsAny, $token->equalsAny($other, $caseSensitive));
+            return;
+        }
+
+        if (null === $input) {
+            self::fail('While "input" is <null>, "expected" is not.');
+        }
+
+        self::assertSame(array_keys($expected), array_keys($input), 'Both arrays need to have same keys.');
+
+        foreach ($expected as $index => $expectedToken) {
+            \assert(\array_key_exists($index, $input));
+            self::assertTrue(
+                $expectedToken->equals($input[$index]),
+                \sprintf('The token at index %d should be %s, got %s', $index, $expectedToken->toJson(), $input[$index]->toJson()),
+            );
+        }
     }
 
     /**
-     * @return iterable<int, array{0: bool, 1: list<_PhpTokenPrototypePartial|Token>, 2?: bool}>
+     * @param list<int>   $indexes
+     * @param list<Token> $expected
      */
-    public static function provideEqualsAnyCases(): iterable
+    private function doTestClearTokens(string $source, array $indexes, array $expected): void
     {
-        $brace = self::getBraceToken();
-        $foreach = self::getForeachToken();
+        Tokens::clearCache();
+        $tokens = Tokens::fromCode($source);
+        foreach ($indexes as $index) {
+            $tokens->clearTokenAndMergeSurroundingWhitespace($index);
+        }
 
-        yield [false, []];
+        self::assertSameSize($expected, $tokens);
+        foreach ($expected as $index => $expectedToken) {
+            $token = $tokens[$index];
+            $expectedPrototype = $expectedToken->getPrototype();
 
-        yield [false, [$brace]];
-
-        yield [false, [$brace, $foreach]];
-
-        yield [true, [$brace, $foreach, [\T_FUNCTION]]];
-
-        yield [true, [$brace, $foreach, [\T_FUNCTION, 'function']]];
-
-        yield [false, [$brace, $foreach, [\T_FUNCTION, 'Function']]];
-
-        yield [true, [$brace, $foreach, [\T_FUNCTION, 'Function']], false];
-
-        yield [false, [[\T_VARIABLE, 'junction'], [\T_FUNCTION, 'junction']], false];
-    }
-
-    /**
-     * @param bool|list<bool> $caseSensitive
-     *
-     * @dataProvider provideIsKeyCaseSensitiveCases
-     *
-     * @group legacy
-     */
-    #[DataProvider('provideIsKeyCaseSensitiveCases')]
-    #[Group('legacy')]
-    public function testIsKeyCaseSensitive(bool $isKeyCaseSensitive, $caseSensitive, int $key): void
-    {
-        $this->expectDeprecation('Method "PhpCsFixer\Tokenizer\Token::isKeyCaseSensitive" is deprecated and will be removed in the next major version.');
-        self::assertSame($isKeyCaseSensitive, Token::isKeyCaseSensitive($caseSensitive, $key));
-    }
-
-    /**
-     * @return iterable<int, array{bool, array<int, bool>|bool, int}>
-     */
-    public static function provideIsKeyCaseSensitiveCases(): iterable
-    {
-        yield [true, true, 0];
-
-        yield [true, true, 1];
-
-        yield [true, [], 0];
-
-        yield [true, [true], 0];
-
-        yield [true, [false, true], 1];
-
-        yield [true, [false, true, false], 1];
-
-        yield [true, [false], 10];
-
-        yield [false, false, 10];
-
-        yield [false, [false], 0];
-
-        yield [false, [true, false], 1];
-
-        yield [false, [true, false, true], 1];
-
-        yield [false, [1 => false], 1];
-    }
-
-    /**
-     * @dataProvider provideTokenGetNameForIdCases
-     */
-    #[DataProvider('provideTokenGetNameForIdCases')]
-    public function testTokenGetNameForId(?string $expected, int $id): void
-    {
-        self::assertSame($expected, Token::getNameForId($id));
-    }
-
-    /**
-     * @return iterable<int, array{null|string, int}>
-     */
-    public static function provideTokenGetNameForIdCases(): iterable
-    {
-        yield [
-            null,
-            -1,
-        ];
-
-        yield [
-            'T_CLASS',
-            \T_CLASS,
-        ];
-
-        yield [
-            'CT::T_ARRAY_INDEX_BRACE_CLOSE',
-            CT::T_ARRAY_INDEX_BRACE_CLOSE,
-        ];
-    }
-
-    /**
-     * @dataProvider provideGetNameCases
-     */
-    #[DataProvider('provideGetNameCases')]
-    public function testGetName(Token $token, ?string $expected = null): void
-    {
-        self::assertSame($expected, $token->getName());
-    }
-
-    /**
-     * @return iterable<int, array{Token, null|string}>
-     */
-    public static function provideGetNameCases(): iterable
-    {
-        yield [
-            new Token([\T_FUNCTION, 'function', 1]),
-            'T_FUNCTION',
-        ];
-
-        yield [
-            new Token(')'),
-            null,
-        ];
-
-        yield [
-            new Token(''),
-            null,
-        ];
-    }
-
-    /**
-     * @param array<string, mixed> $expected
-     *
-     * @dataProvider provideToArrayCases
-     */
-    #[DataProvider('provideToArrayCases')]
-    public function testToArray(Token $token, array $expected): void
-    {
-        self::assertSame($expected, $token->toArray());
-    }
-
-    /**
-     * @return iterable<int, array{Token, array<string, mixed>}>
-     */
-    public static function provideToArrayCases(): iterable
-    {
-        yield [
-            new Token([\T_FUNCTION, 'function', 1]),
-            [
-                'id' => \T_FUNCTION,
-                'name' => 'T_FUNCTION',
-                'content' => 'function',
-                'isArray' => true,
-                'changed' => false,
-            ],
-        ];
-
-        yield [
-            new Token(')'),
-            [
-                'id' => null,
-                'name' => null,
-                'content' => ')',
-                'isArray' => false,
-                'changed' => false,
-            ],
-        ];
-
-        yield [
-            new Token(''),
-            [
-                'id' => null,
-                'name' => null,
-                'content' => '',
-                'isArray' => false,
-                'changed' => false,
-            ],
-        ];
-    }
-
-    private static function getBraceToken(): Token
-    {
-        return new Token('(');
-    }
-
-    private static function getForeachToken(): Token
-    {
-        return new Token([\T_FOREACH, 'foreach']);
+            self::assertTrue($token->equals($expectedPrototype), \sprintf('The token at index %d should be %s, got %s', $index, json_encode($expectedPrototype, \JSON_THROW_ON_ERROR), $token->toJson()));
+        }
     }
 }
