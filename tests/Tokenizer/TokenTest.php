@@ -523,6 +523,16 @@ final class TokenTest extends TestCase
         yield [new Token([FCT::T_AMPERSAND_NOT_FOLLOWED_BY_VAR_OR_VARARG, '&']), true, new Token([FCT::T_AMPERSAND_NOT_FOLLOWED_BY_VAR_OR_VARARG, '&'])];
     }
 
+    public function testFindGivenKindAfterReplacingLiteralAmpersand(): void
+    {
+        $ampersand = new Token([FCT::T_AMPERSAND_FOLLOWED_BY_VAR_OR_VARARG, '&']);
+        $tokens = Tokens::fromArray([new Token('&'), $ampersand]);
+        self::assertCount(1, $tokens->countTokenKind('&'));
+
+        $tokens[0] = $ampersand;
+        self::assertCount(0, $tokens->countTokenKind('&'));
+    }
+
     public function testEqualsAnyDefaultIsCaseSensitive(): void
     {
         $token = new Token([\T_FUNCTION, 'function', 1]);
