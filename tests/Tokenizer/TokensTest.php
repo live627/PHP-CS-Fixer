@@ -571,15 +571,15 @@ final class TokensTest extends TestCase
         self::assertArrayHasKey(9, $found[\T_FUNCTION]);
     }
 
-    public function testFindGivenKindAfterReplacingLiteralAmpersand(): void
+    public function testAmpersandReplacements(): void
     {
         $ampersand = new Token([FCT::T_AMPERSAND_FOLLOWED_BY_VAR_OR_VARARG, '&']);
         $tokens = Tokens::fromArray([new Token('&'), $ampersand]);
         self::assertSame(1, $tokens->countTokenKind('&'));
-        self::assertNull($token[0]->getId());
+        self::assertNull($tokens[0]->getId());
 
         $tokens[0] = $ampersand;
-        self::assertNotNull($token[0]->getId());
+        self::assertNotNull($tokens[0]->getId());
         self::assertSame(0, $tokens->countTokenKind('&'));
     }
 
