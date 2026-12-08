@@ -47,24 +47,22 @@ final class ImportTransformer extends AbstractTransformer
 
     public function isCandidate(Tokens $tokens): bool
     {
-        return $tokens->isAnyTokenKindsFound([\T_CONST, \T_FUNCTION]);
+        return $tokens->isTokenKindFound(\T_USE);
     }
 
     public function process(Tokens $tokens): void
     {
-        foreach ($tokens as $index => $token) {
-            if (!$token->isGivenKind([\T_CONST, \T_FUNCTION])) {
+        foreach ($tokens->findGivenKind(\T_USE) as $index => $token) {
+            $nextToken = $tokens[$tokens->getNextMeaningfulToken($index)];
+
+            if (!$nextToken->isGivenKind([\T_CONST, \T_FUNCTION])) {
                 continue;
             }
 
-            $prevToken = $tokens[$tokens->getPrevMeaningfulToken($index)];
+            $nextToken = $tokens[$tokens->getNextTokenOfKind($index, ['=', '(', [CT::T_RETURN_REF], [CT::T_GROUP_IMPORT_BRACE_CLOSE]])];
 
-            if (!$prevToken->isGivenKind(\T_USE)) {
-                $nextToken = $tokens[$tokens->getNextTokenOfKind($index, ['=', '(', [CT::T_RETURN_REF], [CT::T_GROUP_IMPORT_BRACE_CLOSE]])];
-
-                if (!$nextToken->isGivenKind(CT::T_GROUP_IMPORT_BRACE_CLOSE)) {
-                    continue;
-                }
+            if (!$nextToken->isGivenKind(CT::T_GROUP_IMPORT_BRACE_CLOSE)) {
+                continue;
             }
 
             $tokens[$index] = new Token([
