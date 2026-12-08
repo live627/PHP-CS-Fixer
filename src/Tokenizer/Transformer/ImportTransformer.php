@@ -53,13 +53,14 @@ final class ImportTransformer extends AbstractTransformer
     public function process(Tokens $tokens): void
     {
         foreach ($tokens->findGivenKind(\T_USE) as $index => $token) {
-            $nextToken = $tokens[$tokens->getNextMeaningfulToken($index)];
+            $nextIndex = $tokens->getNextMeaningfulToken($index);
+            $nextToken = $tokens[$nextIndex];
 
             if (!$nextToken->isGivenKind([\T_CONST, \T_FUNCTION])) {
                 continue;
             }
 
-            $nextToken = $tokens[$tokens->getNextTokenOfKind($nextToken, ['=', '(', [CT::T_RETURN_REF], [CT::T_GROUP_IMPORT_BRACE_CLOSE]])];
+            $nextToken = $tokens[$tokens->getNextTokenOfKind($nextIndex, ['=', '(', [CT::T_RETURN_REF], [CT::T_GROUP_IMPORT_BRACE_CLOSE]])];
 
             if (!$nextToken->isGivenKind(CT::T_GROUP_IMPORT_BRACE_CLOSE)) {
                 continue;
