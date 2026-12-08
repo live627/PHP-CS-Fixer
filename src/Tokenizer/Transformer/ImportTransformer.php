@@ -59,7 +59,7 @@ final class ImportTransformer extends AbstractTransformer
                 continue;
             }
 
-            $nextToken = $tokens[$tokens->getNextTokenOfKind($index, ['=', '(', [CT::T_RETURN_REF], [CT::T_GROUP_IMPORT_BRACE_CLOSE]])];
+            $nextToken = $tokens[$tokens->getNextTokenOfKind($nextToken, ['=', '(', [CT::T_RETURN_REF], [CT::T_GROUP_IMPORT_BRACE_CLOSE]])];
 
             if (!$nextToken->isGivenKind(CT::T_GROUP_IMPORT_BRACE_CLOSE)) {
                 continue;
