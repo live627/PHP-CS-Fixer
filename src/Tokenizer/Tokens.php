@@ -274,8 +274,11 @@ class Tokens extends \SplFixedArray
      */
     public static function getBlockEdgeDefinitions(): array
     {
+        // memoized: called on every findBlockStart()/findBlockEnd(), even when the block cache hits
+        static $definitions = null;
+
         // @FRS TODO sprawdzic spojnosc na koniec
-        return [
+        return $definitions ??= [
             self::BLOCK_TYPE_BRACE => [
                 'start' => '{',
                 'end' => '}',
@@ -396,7 +399,10 @@ class Tokens extends \SplFixedArray
      */
     public function offsetSet($index, $newval): void
     {
-        if (0 > $index || \count($this) <= $index) {
+        // single lookup on the hot path, reused below (an occupied slot is always within range)
+        $oldval = $this[$index] ?? null;
+
+        if (null === $oldval && (0 > $index || \count($this) <= $index)) {
             Future::triggerDeprecation(new \InvalidArgumentException(\sprintf(
                 'Tokens should be a list - index must be within the existing range. This will be enforced in version %d.0.',
                 Application::getMajorVersion() + 1,
@@ -411,7 +417,7 @@ class Tokens extends \SplFixedArray
             $newval = new Token($newval);
         }
 
-        if (isset($this[$index])) {
+        if (null !== $oldval) {
             if (isset($this->blockStartCache[$index])) {
                 unset($this->blockEndCache[$this->blockStartCache[$index]], $this->blockStartCache[$index]);
             }
@@ -426,9 +432,13 @@ class Tokens extends \SplFixedArray
          * Token::equals() matches a literal ampersand to an id-based one.
          * The found token collection tracks these as distinct token kinds.
          */
-        if (!isset($this[$index]) || $this[$index]->getId() !== $newval->getId() || $this[$index]->getContent() !== $newval->getContent()) {
-            if (isset($this[$index])) {
-                $this->unregisterFoundToken($this[$index]);
+        if (null === $oldval || $oldval->getId() !== $newval->getId() || $oldval->getContent() !== $newval->getContent()) {
+            if (null !== $oldval) {
+                // inlined unregisterFoundToken() call on the hot path
+                $oldKind = $oldval->isArray() ? $oldval->getId() : $oldval->getContent();
+
+                \assert(($this->foundTokenKinds[$oldKind] ?? 0) > 0);
+                --$this->foundTokenKinds[$oldKind];
             }
 
             $this->changed = true;
@@ -437,7 +447,11 @@ class Tokens extends \SplFixedArray
             $this->codeHash = null;
             $this->namespaceDeclarations = null;
 
-            $this->registerFoundToken($newval);
+            // inlined registerFoundToken() call on the hot path
+            $newKind = $newval->isArray() ? $newval->getId() : $newval->getContent();
+
+            $this->foundTokenKinds[$newKind] ??= 0;
+            ++$this->foundTokenKinds[$newKind];
         }
 
         parent::offsetSet($index, $newval);
@@ -602,25 +616,38 @@ class Tokens extends \SplFixedArray
             $end = \count($this);
         }
 
-        $elements = [];
-        $possibleKinds = (array) $possibleKind;
+        // Fast path for single token kind
+        if (!\is_array($possibleKind)) {
+            $remaining = $this->foundTokenKinds[$possibleKind] ?? 0;
+            $result = [];
 
-        foreach ($possibleKinds as $kind) {
-            $elements[$kind] = [];
+            for ($i = $start; $remaining > 0 && $i < $end; ++$i) {
+                $token = $this[$i];
+
+                if ($possibleKind === $token->getId()) {
+                    $result[$i] = $token;
+                    --$remaining;
+                }
+            }
+
+            return $result;
         }
 
-        $possibleKinds = array_values(array_filter($possibleKinds, fn ($kind): bool => $this->isTokenKindFound($kind)));
+        $elements = array_fill_keys((array) $possibleKind, []);
+        $counts = array_intersect_key($this->foundTokenKinds, $elements);
+        $remaining = array_sum($counts);
 
-        if (\count($possibleKinds) > 0) {
-            for ($i = $start; $i < $end; ++$i) {
-                $token = $this[$i];
-                if ($token->isGivenKind($possibleKinds)) {
-                    $elements[$token->getId()][$i] = $token;
-                }
+        for ($i = $start; $remaining > 0 && $i < $end; ++$i) {
+            $token = $this[$i];
+            $id = $token->getId();
+
+            if (null !== $id && isset($counts[$id])) {
+                $elements[$id][$i] = $token;
+                --$remaining;
             }
         }
 
-        return \is_array($possibleKind) ? $elements : $elements[$possibleKind];
+        return $elements;
     }
 
     public function generateCode(): string
@@ -770,14 +797,19 @@ class Tokens extends \SplFixedArray
      */
     public function getTokenOfKindSibling(int $index, int $direction, array $tokens = [], bool $caseSensitive = true): ?int
     {
-        $tokens = array_values(
-            array_filter(
-                $tokens,
-                fn ($token): bool => $this->isTokenKindFound($this->extractTokenKind($token)),
-            ),
-        );
+        // inlined closure + isTokenKindFound() + extractTokenKind() calls on the hot path
+        $candidates = [];
+        foreach ($tokens as $token) {
+            $kind = $token instanceof Token
+                ? ($token->isArray() ? $token->getId() : $token->getContent())
+                : (\is_array($token) ? $token[0] : $token);
 
-        if (0 === \count($tokens)) {
+            if (0 !== ($this->foundTokenKinds[$kind] ?? 0)) {
+                $candidates[] = $token;
+            }
+        }
+
+        if ([] === $candidates) {
             return null;
         }
 
@@ -787,7 +819,7 @@ class Tokens extends \SplFixedArray
                 return null;
             }
 
-            if ($this[$index]->equalsAny($tokens, $caseSensitive)) {
+            if ($this[$index]->equalsAny($candidates, $caseSensitive)) {
                 return $index;
             }
         }
@@ -833,11 +865,26 @@ class Tokens extends \SplFixedArray
      */
     public function getMeaningfulTokenSibling(int $index, int $direction): ?int
     {
-        return $this->getTokenNotOfKindsSibling(
-            $index,
-            $direction,
-            [\T_WHITESPACE, \T_COMMENT, \T_DOC_COMMENT],
-        );
+        // flattened: no closure, no isEmptyAt()/isGivenKind() calls on this very hot path
+        while (true) {
+            $index += $direction;
+            if (!$this->offsetExists($index)) {
+                return null;
+            }
+
+            $token = $this[$index];
+            $id = $token->getId();
+
+            if (null === $id) {
+                if ('' === $token->getContent()) { // empty token
+                    continue;
+                }
+            } elseif (\T_WHITESPACE === $id || \T_COMMENT === $id || \T_DOC_COMMENT === $id) {
+                continue;
+            }
+
+            return $index;
+        }
     }
 
     /**
