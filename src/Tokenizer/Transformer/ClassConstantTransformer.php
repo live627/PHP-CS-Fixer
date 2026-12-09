@@ -46,7 +46,7 @@ final class ClassConstantTransformer extends AbstractTransformer
             $nextIndex = $tokens->getNextMeaningfulToken($index);
             $nextToken = $tokens[$nextIndex];
 
-           if ($nextToken->equalsAny([[\T_CLASS, 'class'], [\T_STRING, 'class']], false)) {
+            if ($nextToken->equalsAny([[\T_CLASS, 'class'], [\T_STRING, 'class']], false)) {
                 $tokens[$nextIndex] = new Token([CT::T_CLASS_CONSTANT, $nextToken->getContent()]);
             }
         }
