@@ -25,6 +25,7 @@ Rules
 
 - `compact_nullable_type_declaration <./../rules/whitespace/compact_nullable_type_declaration.rst>`_
 - `declare_equal_normalize <./../rules/language_construct/declare_equal_normalize.rst>`_
+- `file_header_order <./../rules/basic/file_header_order.rst>`_
 - `lowercase_cast <./../rules/cast_notation/lowercase_cast.rst>`_
 - `lowercase_static_reference <./../rules/casing/lowercase_static_reference.rst>`_
 - `modifier_keywords <./../rules/class_notation/modifier_keywords.rst>`_

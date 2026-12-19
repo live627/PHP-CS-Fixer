@@ -43,6 +43,7 @@ final class PSR12Set extends AbstractRuleSetDefinition
             ],
             'compact_nullable_type_declaration' => true,
             'declare_equal_normalize' => true,
+            'file_header_order' => true,
             'lowercase_cast' => true,
             'lowercase_static_reference' => true,
             'modifier_keywords' => true,

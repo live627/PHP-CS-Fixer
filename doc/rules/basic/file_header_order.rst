@@ -59,3 +59,10 @@ References
 - Test class: `PhpCsFixer\\Tests\\Fixer\\Basic\\FileHeaderOrderFixerTest <./../../../tests/Fixer/Basic/FileHeaderOrderFixerTest.php>`_
 
 The test class defines officially supported behaviour. Each test case is a part of our backward compatibility promise.
+
+Rule sets
+---------
+
+The rule is part of the following rule sets:
+
+- `@PSR12 <./../../ruleSets/PSR12.rst>`_
