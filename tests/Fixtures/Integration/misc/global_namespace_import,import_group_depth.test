@@ -1,0 +1,30 @@
+--TEST--
+Global namespace imports coexist with grouped import depth limits.
+--RULESET--
+{
+    "global_namespace_import": true,
+    "import_group_depth": true
+}
+--EXPECT--
+<?php
+
+namespace App;
+use DateTimeImmutable;
+
+use Vendor\Package\SomeNamespace\SubnamespaceOne\AnotherNamespace\ClassA;
+use Vendor\Package\SomeNamespace\{SubnamespaceOne\ClassB, ClassZ};
+
+$now = new DateTimeImmutable();
+
+--INPUT--
+<?php
+
+namespace App;
+
+use Vendor\Package\SomeNamespace\{
+    SubnamespaceOne\AnotherNamespace\ClassA,
+    SubnamespaceOne\ClassB,
+    ClassZ,
+};
+
+$now = new \DateTimeImmutable();
