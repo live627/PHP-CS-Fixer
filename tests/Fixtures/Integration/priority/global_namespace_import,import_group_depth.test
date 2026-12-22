@@ -1,5 +1,5 @@
 --TEST--
-Global namespace imports coexist with grouped import depth limits.
+Integration of fixers: global_namespace_import,import_group_depth.
 --RULESET--
 {
     "global_namespace_import": true,

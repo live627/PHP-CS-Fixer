@@ -516,9 +516,13 @@ final class FixerFactoryTest extends TestCase
                 'multiline_whitespace_before_semicolons',
             ],
             'global_namespace_import' => [
+                'import_group_depth',
                 'no_unused_imports',
                 'ordered_imports',
                 'statement_indentation',
+            ],
+            'group_import' => [
+                'import_group_depth',
             ],
             'header_comment' => [
                 'blank_lines_before_namespace',
